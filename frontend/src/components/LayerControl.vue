@@ -11,8 +11,11 @@ const props = defineProps({
   // True while the selected style's data is still arriving (Outline lazy-loads
   // the detailed ecoregion borders), so the button can say so.
   styleLoading: { type: Boolean, default: false },
+  // The painted continents exist on the globe only, so the flat map hides this.
+  showEarthSwitch: { type: Boolean, default: false },
+  colorfulEarth: { type: Boolean, default: false },
 })
-const emit = defineEmits(['toggle', 'set-all', 'set-style'])
+const emit = defineEmits(['toggle', 'set-all', 'set-style', 'set-colorful-earth'])
 const { t } = useI18n()
 
 // On a phone the open panel covers most of the globe, so start it collapsed
@@ -101,6 +104,18 @@ function chipTitle(l) {
     <p class="style-hint" aria-live="polite">
       {{ styleLoading ? t('layerControl.styleLoading') : activeHint }}
     </p>
+    <button
+      v-if="showEarthSwitch"
+      class="earth-switch"
+      :class="{ on: colorfulEarth }"
+      role="switch"
+      :aria-checked="colorfulEarth"
+      :title="t('layerControl.colorfulEarthHint')"
+      @click="emit('set-colorful-earth', !colorfulEarth)"
+    >
+      <span>{{ t('layerControl.colorfulEarth') }}</span>
+      <span class="earth-track" aria-hidden="true"></span>
+    </button>
     </div>
   </aside>
 </template>
@@ -270,6 +285,52 @@ function chipTitle(l) {
   font-size: var(--fs-2xs);
   line-height: 1.4;
   color: var(--text-muted);
+}
+.earth-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin-top: var(--space-2);
+  padding: 8px 2px 2px;
+  border: 0;
+  border-top: 1px solid var(--border-soft);
+  background: none;
+  font: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.earth-switch:hover,
+.earth-switch.on {
+  color: var(--text);
+}
+.earth-track {
+  position: relative;
+  width: 30px;
+  height: 17px;
+  border-radius: 999px;
+  background: var(--border);
+  transition: background 0.18s var(--ease);
+}
+.earth-track::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  transition: transform 0.18s var(--ease), background 0.18s var(--ease);
+}
+.earth-switch.on .earth-track {
+  background: var(--accent);
+}
+.earth-switch.on .earth-track::after {
+  transform: translateX(13px);
+  background: var(--on-accent);
 }
 .spinner-xs {
   width: 11px;

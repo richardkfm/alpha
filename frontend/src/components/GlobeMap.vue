@@ -15,6 +15,8 @@ const props = defineProps({
   points: { type: Object, default: () => ({ type: 'FeatureCollection', features: [] }) },
   // 'polygons' | 'bubbles' | 'outline'
   displayStyle: { type: String, default: 'polygons' },
+  // Paint the earth in full biome colours instead of a hint of them.
+  colorfulEarth: { type: Boolean, default: false },
   visibleLayers: { type: Object, required: true },
   isDark: { type: Boolean, default: true },
   // The region currently open in the side panel (or null). Drives the 3D
@@ -65,11 +67,12 @@ let lastLifeTs = 0
 
 // Named regions sit above the painted biome cover, so they are filled more
 // strongly than it and edged in a paler tint of their own colour.
-const REGION_FILL = 0.34
+const REGION_FILL = 0.46
 const REGION_LINE = 1.5
-// How much biome colour is mixed into the bare land per display style: rich
-// behind the filled regions, a hint of it where bubbles or detailed borders
-// carry the message.
+// How much biome colour is mixed into the bare land. By default only a hint, so
+// the named regions keep the attention; the "Colourful earth" switch turns it up,
+// less so where bubbles or detailed borders carry the message.
+const LAND_HINT = 0.14
 const LAND_TINT = { polygons: 0.58, bubbles: 0.34, outline: 0.24 }
 
 function mixHex(from, to, amount) {
@@ -110,10 +113,12 @@ const TEXTURE_FAMILY = {
 const TEX_ID = 'living-column-tex'
 // Must be a power of two: other sizes blur in the sprite atlas and make the
 // pattern reset at every map-tile boundary, drawing seam lines on the column.
-// Registered at pixelRatio 2, so it displays at 256 CSS px but carries 512 px
-// of real detail — crisp on the big top face instead of smeared.
+// Registered at pixelRatio 2 on sharp screens, so it displays at 256 CSS px but
+// carries 512 px of real detail — crisp on the big top face instead of smeared.
+// Ordinary screens can't resolve that: the surplus detail turned into rings of
+// moire across the top, so there it is shown pixel for pixel.
 const TEX_SIZE = 512
-const TEX_PIXEL_RATIO = 2
+const TEX_PIXEL_RATIO = window.devicePixelRatio >= 1.5 ? 2 : 1
 const TAU = Math.PI * 2
 let texActive = false
 let texSupported = false
@@ -360,16 +365,20 @@ const livingTex = {
   data: new Uint8Array(TEX_SIZE * TEX_SIZE * 4),
   family: 'forest',
   rgb: [45, 212, 191],
-  start: 0,
+  clock: 0,
   dirty: true,
   frame: 0,
   render() {
     if (!texActive) return false
     const now = performance.now()
     if (now - texLastTs < 45) return false
+    // Own clock, advancing at most ~one tick per paint: on a slow device the
+    // interlaced halves below would otherwise be painted far apart in time and
+    // show up as scan lines. The drift slows down there instead.
+    this.clock += Math.min(now - texLastTs, 60) / 1000
     texLastTs = now
     ensureTexFields()
-    const t = (now - this.start) / 1000
+    const t = this.clock
     if (this.dirty) {
       // Full repaint when the selection's family/colour changes.
       paintTexture(this.data, TEX_SIZE, t, this.family, this.rgb)
@@ -499,7 +508,9 @@ function placeBiomeLand() {
 function paintBiomeLand() {
   if (!map.getSource('biome-land')) return
   const bare = EARTH[props.isDark ? 'dark' : 'light'].land
-  const tint = LAND_TINT[props.displayStyle] ?? LAND_TINT.polygons
+  const tint = props.colorfulEarth
+    ? (LAND_TINT[props.displayStyle] ?? LAND_TINT.polygons)
+    : LAND_HINT
   const keys = Object.keys(BIOME_META)
   const color = [
     'match',
@@ -659,7 +670,6 @@ function addSelectionLayers() {
   // falls back to its flat biome colour.
   try {
     if (!(map.hasImage && map.hasImage(TEX_ID))) {
-      livingTex.start = performance.now()
       map.addImage(TEX_ID, livingTex, { pixelRatio: TEX_PIXEL_RATIO })
     }
     texSupported = true
@@ -736,7 +746,6 @@ function updateSelection(region) {
     if (texSupported) {
       livingTex.family = TEXTURE_FAMILY[region.biome_key] ?? 'forest'
       livingTex.rgb = hexToRgb(column.color)
-      livingTex.start = performance.now()
       livingTex.dirty = true
       texActive = true
       map.setPaintProperty('selected-extrusion', 'fill-extrusion-pattern', TEX_ID)
@@ -826,7 +835,7 @@ function updateBiomeLife(ts) {
     }
     if (fill && map.getLayer(`${l.id}-fill`)) {
       const o = REGION_FILL * (1 + vit * 0.22 * breath + 0.1 * shimmer)
-      map.setPaintProperty(`${l.id}-fill`, 'fill-opacity', clamp(o, 0.2, 0.48))
+      map.setPaintProperty(`${l.id}-fill`, 'fill-opacity', clamp(o, 0.3, 0.62))
     }
     i++
   }
@@ -999,6 +1008,7 @@ onBeforeUnmount(() => {
 
 watch(() => props.visibleLayers, applyVisibility, { deep: true })
 watch(() => props.displayStyle, applyVisibility)
+watch(() => props.colorfulEarth, () => map && paintBiomeLand())
 watch(() => props.points, updatePoints)
 watch(() => props.layers, syncLayerData)
 watch(() => props.isDark, updateTheme)

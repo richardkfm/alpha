@@ -87,7 +87,9 @@
     },
     "collapse": "Collapse the biome panel",
     "expand": "Expand the biome panel",
-    "styleLoading": "Loading detailed ecoregion borders…"
+    "styleLoading": "Loading detailed ecoregion borders…",
+    "colorfulEarth": "Colourful earth",
+    "colorfulEarthHint": "Paint all continents in their biome colours"
   },
   "biomes": {
     "tropical_rainforest": { "label": "Tropical Rainforest", "short": "Rainforest", "sublabel": "tropical moist broadleaf" },
