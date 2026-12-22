@@ -12,6 +12,22 @@ This file starts at 0.4.0. Earlier phases predate it and are described in
 
 ## [Unreleased]
 
+### Globe & side panel
+
+- **The globe shows a living planet.** The real shape of every biome (RESOLVE
+  ecoregions, simplified by `scripts/build-biome-land.py` into a 285 KB file) is
+  painted across the continents, with blue oceans, an atmosphere rim and a
+  larger resting size. Biome colours are drawn from the landscapes instead of
+  neon, and catalogue regions have softened outlines. Display only: valuations
+  still use the original geometry.
+- **The side panel starts with the yearly value**, the figure the others are
+  built on, and brings it down to one person and one football pitch. Scale words
+  are written out ("$14.7 trillion"), areas are in km² with a country for
+  comparison, and the asset and liability are explained in plain sentences.
+- **Service bars now match their percentages.** They used to be scaled against
+  the strongest biome, so a 72% service could have a shorter bar than a 24% one.
+  The cross-biome scale stays in Compare.
+
 ### Data & accuracy
 
 - **Full recalibration of every biome coefficient** (`backend/reference_data.py`,

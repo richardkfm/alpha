@@ -149,24 +149,28 @@
       "area": "Fläche",
       "intactness": "Intaktheit",
       "intactnessTitle": "Liefert {pct} des Werts, den dieses Land vollständig intakt erbringen würde",
-      "potentialSub": "von {value}/Jahr Potenzial"
+      "potentialSub": "von {value}/Jahr Potenzial",
+      "areaOf": "≈ {multiple} die Fläche von {country}"
     },
     "yields": {
-      "heading": "Leistungserträge",
-      "unit": "{currency} / ha / Jahr",
-      "scale": "Balkenlänge = Wert im Vergleich zum stärksten Biom für diese Leistung",
+      "heading": "Woher der Wert kommt",
+      "unit": "Anteil · {currency} / ha / Jahr",
       "rowTitle": "{label} — {share}% des Werts dieser Region"
     },
     "tev": {
       "label": "Gesamter Ökosystemwert",
       "unit": "pro Hektar und Jahr",
       "perYear": "/ Jahr",
-      "annualUnit": "jährlich, für diese gesamte Fläche"
+      "annualUnit": "jährlich, für diese gesamte Fläche",
+      "person": "für jeden Menschen auf der Erde, pro Jahr",
+      "personTitle": "Der jährliche Wert geteilt durch rund 8,2 Milliarden Menschen (UN, 2024)",
+      "pitch": "von einer Fläche so groß wie ein Fußballfeld, pro Jahr",
+      "pitchTitle": "Ein Spielfeld von 105 × 68 m, rund 0,7 Hektar"
     },
     "asset": {
       "label": "Stehender Anlagewert",
       "discountGroup": "Diskontsatz",
-      "sub": "Wert in der Bilanz, unberührt belassen — ewige Rendite bei {rate}%",
+      "sub": "Wie ein Sparkonto: Bei {rate} % Zinsen würde diese Summe den jährlichen Wert für immer auszahlen.",
       "subTitle": "Der jährliche Strom an Ökosystemleistungen, kapitalisiert als ewige Rente — der Bilanzwert, dieses Land unberührt zu lassen"
     },
     "conversion": {
@@ -179,7 +183,7 @@
       "redLines": "Rote Linien",
       "redLinesTitle": "Rote Linien — unumkehrbare Verluste",
       "perpetualLiability": "Ewige Verbindlichkeit",
-      "liabilitySub": "~{loss}/Jahr verlorener Leistungen, dauerhaft geschuldet — {incidence}",
+      "liabilitySub": "Rund {loss} an Leistungen gehen jedes Jahr verloren, dauerhaft. Die Kosten tragen die Allgemeinheit, die Menschen flussabwärts und künftige Generationen, nicht wer das Land umwandelt.",
       "systemicTagBold": "×{mult} systemisch",
       "systemicTagRest": "— seltenes, intaktes Land trägt über die Parzelle hinaus.",
       "carbonDebt": "+ ~{amount} gespeicherter Kohlenstoff freigesetzt — einmalig, weitgehend unumkehrbar.",
@@ -235,7 +239,7 @@
       },
       "numbers": {
         "title": "Die drei Kennzahlen lesen",
-        "body": "Bestandswert — was die Fläche unberührt wert ist. Gesamter Ökosystemwert — die Leistungen pro Jahr. Dauerhafte Verbindlichkeit — die bleibenden Kosten einer Umwandlung."
+        "body": "Gesamter Ökosystemwert — die Leistungen pro Jahr. Stehender Anlagewert — was die Fläche unberührt wert ist. Dauerhafte Verbindlichkeit — die bleibenden Kosten einer Umwandlung."
       },
       "search": {
         "title": "Eigene Fläche bewerten",

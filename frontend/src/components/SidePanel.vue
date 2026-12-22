@@ -3,12 +3,12 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 // Shared yield-category metadata, also used by the Compare dashboard.
 import { YIELD_ROWS } from '../data/yields.js'
-// Cross-biome bar scale, shared with the Compare dashboard.
-import { barPct } from '../data/yieldScale.js'
 import { useBiomeMeta } from '../data/useBiomeMeta.js'
 import { useCountUp } from '../data/useCountUp.js'
 import { useFormat } from '../data/useFormat.js'
-import { useComparison } from '../data/useComparison.js'
+import { formatMultiple, pickAnchor, useComparison } from '../data/useComparison.js'
+import { PITCH_SQM, areaAnchors, perPerson } from '../data/everyday.js'
+import { SQM_PER_HA } from '../data/formatNumber.js'
 
 const { t, locale } = useI18n()
 const { biomeColor, biomeLabel, biomeSublabel: translatedBiomeSublabel } = useBiomeMeta()
@@ -22,15 +22,12 @@ const props = defineProps({
   showLiability: { type: Boolean, default: true },
   showSystemic: { type: Boolean, default: true },
   showRedLines: { type: Boolean, default: true },
-  // Per-service cross-biome ceilings (max across the catalogue) so each bar
-  // shows magnitude vs the strongest biome, not just composition within this one.
-  ceilings: { type: Object, default: () => ({}) },
 })
 const emit = defineEmits(['close', 'retry', 'update:showLiability', 'update:showSystemic', 'update:showRedLines'])
 
 // Intl places the currency symbol itself (de wants "1.234 €", not "€1.234"), so
 // the API's currency_symbol field is no longer read here.
-const { money, moneyFull, perHa, count, hectares, decimal, percent, likeTarget } = useFormat(
+const { money, moneyFull, perHa, count, decimal, percent, headline } = useFormat(
   () => props.valuation?.currency,
 )
 
@@ -85,12 +82,11 @@ const yieldRows = computed(() => {
       label: t(`yields.${key}`),
       color,
       value,
-      // share = composition within this region; bar = magnitude vs the
-      // strongest biome for this service, so a desert reads as low, not maxed.
+      // The bar and the percentage say the same thing: this service's part of
+      // the region's value. Magnitude across biomes is the Compare view's job.
       share: Math.round(((value ?? 0) / total) * 100),
-      pct: barPct(value, props.ceilings[key]),
     }
-  })
+  }).sort((a, b) => (b.value ?? 0) - (a.value ?? 0))
 })
 
 // --- Standing natural-asset value (capitalised perpetual flow) -------------
@@ -168,6 +164,26 @@ const liabCmp = computed(() =>
     exclude: assetCmp.value ? [assetCmp.value.anchor] : [],
   }),
 )
+
+// --- Everyday yardsticks -----------------------------------------------------
+const personShare = computed(() => {
+  const v = perPerson(annualTotal.value)
+  return v == null ? null : money(v)
+})
+const pitchValue = computed(() => {
+  const perSqm = props.valuation?.total_ecosystem_value_per_sqm_year
+  if (perSqm == null) return null
+  return perHa((perSqm * PITCH_SQM) / SQM_PER_HA)
+})
+const areaKm2 = computed(() => (props.valuation?.area?.sqm ?? 0) / 1e6)
+const areaCmp = computed(() => {
+  const picked = pickAnchor(areaAnchors(areaKm2.value), locale.value)
+  if (!picked) return null
+  return t('sidePanel.stats.areaOf', {
+    multiple: formatMultiple(picked.multiple, locale.value),
+    country: new Intl.DisplayNames([locale.value], { type: 'region' }).of(picked.anchor),
+  })
+})
 
 // The intactness bar reads its width off a bare percentage, so it needs the
 // unlocalised form — `percent()` would give it "73 %" in German.
@@ -347,12 +363,10 @@ async function copyEmbed() {
       <section class="stats">
         <div class="stat">
           <span class="k">{{ t('sidePanel.stats.area') }}</span>
-          <span class="v num" :title="count(valuation.area.hectares)"
-            >{{ hectares(valuation.area.hectares) }} <em>ha</em></span
+          <span class="v num" :title="`${count(valuation.area.hectares)} ha`"
+            >{{ decimal(areaKm2, areaKm2 < 100 ? 1 : 0) }} <em>km²</em></span
           >
-          <span class="stat-sub num" :title="`${count(valuation.area.sqm)} m²`"
-            >{{ decimal(valuation.area.sqm, 0) }} m²</span
-          >
+          <span v-if="areaCmp" class="stat-sub">{{ areaCmp }}</span>
         </div>
         <div v-if="intactness != null && intactness < 1" class="stat">
           <span class="k">{{ t('sidePanel.stats.intactness') }}</span>
@@ -366,34 +380,36 @@ async function copyEmbed() {
         </div>
       </section>
 
-      <!-- Leads the value sections: the standing-asset figure is the headline
-           number the panel exists to deliver, so it comes before the flow that
-           it capitalises and before the per-service breakdown. -->
-      <section class="asset">
-        <div class="asset-head">
-          <span class="asset-label">{{ t('sidePanel.asset.label') }}</span>
-          <div class="asset-rates" role="group" :aria-label="t('sidePanel.asset.discountGroup')">
-            <button
-              v-for="r in DISCOUNT_RATES"
-              :key="r"
-              :class="{ on: discountRate === r }"
-              @click="discountRate = r"
-            >{{ Math.round(r * 100) }}%</button>
-          </div>
-        </div>
-        <!-- Intl renders the symbol itself now, so repeating the ISO code here
-             would read as "7,1 Bio. € EUR". -->
-        <span class="asset-value" :title="moneyFull(assetValue)" :aria-label="moneyFull(assetValue)"
-          >{{ likeTarget(assetAnim, assetValue) }}</span
-        >
-        <span v-if="assetCmp" class="cmp" :title="t('comparisons.title')">
-          <span class="cmp-x">{{ t('comparisons.approx') }} {{ assetCmp.multiple }}</span>
-          <span class="cmp-label">{{ assetCmp.label }}</span>
+      <!-- The yearly value leads: it is the one figure the others are built on
+           (the standing asset capitalises it, the liability is its permanent
+           loss) and the only one a reader can relate to their own year. -->
+      <section class="tev">
+        <span class="tev-label">{{ t('sidePanel.tev.label') }}</span>
+        <!-- "/ yr" rides on the hero's own baseline: this is a flow, and the two
+             figures further down are stocks. A caption is too easy to skip. -->
+        <span class="tev-value" :title="moneyFull(annualTotal)" :aria-label="annualAria">
+          <span class="tev-amount"
+            ><span v-for="(p, i) in headline(annualAnim, annualTotal)" :key="i" :class="{ word: p.word }">{{ p.text }}</span></span
+          >
+          <span class="tev-per" aria-hidden="true">{{ t('sidePanel.tev.perYear') }}</span>
         </span>
-        <span
-          class="asset-sub"
-          :title="t('sidePanel.asset.subTitle')"
-        >{{ t('sidePanel.asset.sub', { rate: Math.round(discountRate * 100) }) }}</span>
+        <span v-if="tevCmp" class="cmp" :title="t('comparisons.title')">
+          <span class="cmp-x">{{ t('comparisons.approx') }} {{ tevCmp.multiple }}</span>
+          <span class="cmp-label">{{ tevCmp.label }}</span>
+        </span>
+        <dl class="scale">
+          <div v-if="personShare" :title="t('sidePanel.tev.personTitle')">
+            <dt class="num">{{ personShare }}</dt>
+            <dd>{{ t('sidePanel.tev.person') }}</dd>
+          </div>
+          <div :title="t('sidePanel.tev.pitchTitle')">
+            <dt class="num">{{ pitchValue }}</dt>
+            <dd>
+              {{ t('sidePanel.tev.pitch') }}
+              <small>{{ perHa(valuation.total_ecosystem_value_per_sqm_year) }} {{ t('sidePanel.tev.unit') }}</small>
+            </dd>
+          </div>
+        </dl>
       </section>
 
       <section class="yields">
@@ -401,7 +417,6 @@ async function copyEmbed() {
           {{ t('sidePanel.yields.heading') }}
           <small>{{ t('sidePanel.yields.unit', { currency: valuation.currency }) }}</small>
         </h3>
-        <p class="yields-scale">{{ t('sidePanel.yields.scale') }}</p>
         <p v-if="showRankingNote" class="rank-note">{{ t('rankingNote.panel') }}</p>
         <ul>
           <li
@@ -418,39 +433,38 @@ async function copyEmbed() {
             <div class="yield-track">
               <div
                 class="yield-bar"
-                :style="{ width: row.pct + '%', background: row.color }"
+                :style="{ width: row.share + '%', background: row.color }"
               ></div>
             </div>
           </li>
         </ul>
       </section>
 
-      <!-- The whole-area total is the hero: this section is headed "Total
-           Ecosystem Value", so leading with the per-hectare rate invited
-           reading a continental basin as being worth ~1.062 $. The rate is
-           still here, demoted and glued to its unit. -->
-      <section class="tev">
-        <span class="tev-label">{{ t('sidePanel.tev.label') }}</span>
-        <!-- "/ Jahr" rides on the hero's own baseline rather than living in the
-             caption below it. This is a flow, and the two figures either side of
-             it (standing asset, conversion liability) are stocks — reading
-             "143 Mrd. €" without its period puts it in the wrong category
-             entirely, and a caption underneath is too easy to skip. -->
-        <span class="tev-value" :title="moneyFull(annualTotal)" :aria-label="annualAria">
-          <span class="tev-amount">{{ likeTarget(annualAnim, annualTotal) }}</span>
-          <span class="tev-per" aria-hidden="true">{{ t('sidePanel.tev.perYear') }}</span>
-        </span>
-        <span v-if="tevCmp" class="cmp" :title="t('comparisons.title')">
-          <span class="cmp-x">{{ t('comparisons.approx') }} {{ tevCmp.multiple }}</span>
-          <span class="cmp-label">{{ tevCmp.label }}</span>
-        </span>
-        <!-- No currency code in these unit strings: the amount above already
-             carries its symbol, so "527 € EUR / ha / Jahr" read as a stutter. -->
-        <span class="tev-unit">{{ t('sidePanel.tev.annualUnit') }}</span>
-        <div class="tev-annual">
-          <span class="tev-annual-v num">{{ perHa(valuation.total_ecosystem_value_per_sqm_year) }}</span>
-          <span class="tev-annual-k">{{ t('sidePanel.tev.unit') }}</span>
+      <section class="asset">
+        <div class="asset-head">
+          <span class="asset-label">{{ t('sidePanel.asset.label') }}</span>
+          <div class="asset-rates" role="group" :aria-label="t('sidePanel.asset.discountGroup')">
+            <button
+              v-for="r in DISCOUNT_RATES"
+              :key="r"
+              :class="{ on: discountRate === r }"
+              @click="discountRate = r"
+            >{{ Math.round(r * 100) }}%</button>
+          </div>
         </div>
+        <!-- Intl renders the symbol itself now, so repeating the ISO code here
+             would read as "7,1 Bio. € EUR". -->
+        <span class="asset-value" :title="moneyFull(assetValue)" :aria-label="moneyFull(assetValue)"
+          ><span v-for="(p, i) in headline(assetAnim, assetValue)" :key="i" :class="{ word: p.word }">{{ p.text }}</span></span
+        >
+        <span v-if="assetCmp" class="cmp" :title="t('comparisons.title')">
+          <span class="cmp-x">{{ t('comparisons.approx') }} {{ assetCmp.multiple }}</span>
+          <span class="cmp-label">{{ assetCmp.label }}</span>
+        </span>
+        <span
+          class="asset-sub"
+          :title="t('sidePanel.asset.subTitle')"
+        >{{ t('sidePanel.asset.sub', { rate: Math.round(discountRate * 100) }) }}</span>
       </section>
 
       <section v-if="liability" class="conversion">
@@ -470,14 +484,14 @@ async function copyEmbed() {
               class="liab-value"
               :title="moneyFull(liability.present_value)"
               :aria-label="moneyFull(liability.present_value)"
-              >{{ likeTarget(liabAnim, liability.present_value) }}</span
+              ><span v-for="(p, i) in headline(liabAnim, liability.present_value)" :key="i" :class="{ word: p.word }">{{ p.text }}</span></span
             >
             <span v-if="liabCmp" class="cmp" :title="t('comparisons.title')">
               <span class="cmp-x">{{ t('comparisons.approx') }} {{ liabCmp.multiple }}</span>
               <span class="cmp-label">{{ liabCmp.label }}</span>
             </span>
             <span class="liab-sub" :title="liability.note">
-              {{ t('sidePanel.conversion.liabilitySub', { loss: money(liability.annual_loss), incidence: liability.incidence }) }}
+              {{ t('sidePanel.conversion.liabilitySub', { loss: money(liability.annual_loss) }) }}
             </span>
           </div>
         </template>
@@ -924,7 +938,7 @@ async function copyEmbed() {
 }
 
 .yields {
-  margin-top: 22px;
+  margin: 22px 0;
 }
 .yields h3 {
   display: flex;
@@ -941,12 +955,6 @@ async function copyEmbed() {
   font-weight: 400;
   text-transform: none;
   letter-spacing: 0;
-}
-.yields-scale {
-  margin: -8px 0 14px;
-  font-size: 0.68rem;
-  font-style: italic;
-  color: var(--text-faint);
 }
 .rank-note {
   margin: -6px 0 14px;
@@ -1017,7 +1025,7 @@ async function copyEmbed() {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  margin: 24px 0 14px;
+  margin: 0 0 14px;
   padding: 18px 18px 14px;
   border-radius: var(--radius);
   background: radial-gradient(
@@ -1054,12 +1062,8 @@ async function copyEmbed() {
   gap: 0 8px;
   margin: 2px 0;
 }
-/* 2.2rem rather than 2.4: the widest German compact string ("212,5 Mrd. €")
-   measures 277px at 2.4rem against 263px of usable row, so the period marker
-   wrapped to its own line — back to being a caption. At 2.2rem the pair fits
-   the 420px panel. Narrower than that (a phone) it wraps, which flex-wrap
-   handles and which is still legible, since the marker stays large and
-   accent-coloured. */
+/* Sized so the widest German figure ("212,5 Milliarden €") and its period
+   marker still share a row in the 420px panel; narrower, the marker wraps. */
 .tev-amount {
   font-size: 2.2rem;
   font-weight: 800;
@@ -1078,9 +1082,11 @@ async function copyEmbed() {
   white-space: nowrap;
   color: var(--accent);
 }
-.tev-unit {
-  font-size: 0.76rem;
-  color: var(--text-muted);
+/* Scale words ("billion") sit beside the digits, not in competition with them. */
+.word {
+  font-family: 'Inter', system-ui, sans-serif;
+  font-size: 0.58em;
+  font-weight: 700;
 }
 
 /* Human-scale comparison, one line under a hero figure.
@@ -1113,22 +1119,34 @@ async function copyEmbed() {
 .liab .cmp-x {
   color: var(--danger);
 }
-.tev-annual {
-  display: flex;
+/* The same yearly value, brought down to one person and one football pitch. */
+.scale {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: baseline;
-  gap: 7px;
-  margin-top: 12px;
-  padding-top: 11px;
-  border-top: 1px dashed color-mix(in srgb, var(--accent) 30%, transparent);
+  gap: 9px 12px;
   width: 100%;
+  margin: 13px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
 }
-.tev-annual-v {
-  font-size: 1.02rem;
+.scale > div {
+  display: contents; /* rows share one column width, whatever the currency */
+}
+.scale dt {
+  font-size: 1.12rem;
   font-weight: 700;
   color: var(--gold);
 }
-.tev-annual-k {
-  font-size: 0.7rem;
+.scale dd {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  color: var(--text);
+}
+.scale small {
+  display: block;
+  font-size: var(--fs-xs);
   color: var(--text-muted);
 }
 
@@ -1180,7 +1198,7 @@ async function copyEmbed() {
 }
 .asset-value {
   font-family: 'Spline Sans Mono', ui-monospace, monospace;
-  font-size: 1.9rem;
+  font-size: 1.6rem;
   font-weight: 800;
   line-height: 1.05;
   color: var(--gold);
@@ -1254,7 +1272,7 @@ async function copyEmbed() {
 }
 .liab-value {
   font-family: 'Spline Sans Mono', ui-monospace, monospace;
-  font-size: 1.7rem;
+  font-size: 1.6rem;
   font-weight: 800;
   line-height: 1.05;
   color: var(--danger);

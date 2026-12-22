@@ -14,6 +14,7 @@ import {
   formatDecimal,
   formatPercent,
   formatLikeTarget,
+  formatHeadline,
 } from './formatNumber.js'
 
 export { COMPACT_FROM, SQM_PER_HA } from './formatNumber.js'
@@ -43,5 +44,6 @@ export function useFormat(currencySource) {
     decimal: (n, maxDigits) => formatDecimal(n, { ...opts(), maxDigits }),
     percent: (n) => formatPercent(n, opts()),
     likeTarget: (n, target) => formatLikeTarget(n, target, opts()),
+    headline: (n, target) => formatHeadline(n, target, opts()),
   }
 }

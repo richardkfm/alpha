@@ -9,7 +9,7 @@ import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { biomeColor } from './biomeMeta.js'
 import { useBiomeMeta } from './useBiomeMeta.js'
-import { centroid } from './geo.js'
+import { centroid, softenGeometry } from './geo.js'
 
 export function useRegions() {
   const { t, locale } = useI18n()
@@ -92,7 +92,7 @@ export function useRegions() {
         features: byBiome[key].map((r) => ({
           type: 'Feature',
           properties: { regionId: r.id, name: r.name },
-          geometry: r.geometry,
+          geometry: softenGeometry(r.geometry),
         })),
       },
     }))
