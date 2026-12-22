@@ -3,7 +3,7 @@ import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import { centroid, softenGeometry } from '../data/geo.js'
+import { centroid } from '../data/geo.js'
 import { BIOME_META, biomeColor } from '../data/biomeMeta.js'
 
 const props = defineProps({
@@ -43,6 +43,14 @@ const EMPTY_FC = { type: 'FeatureCollection', features: [] }
 // Tuned to read clearly against the globe at the focus zoom without skewering it.
 const COLUMN_MIN_H = 70000
 const COLUMN_MAX_H = 540000
+// The living sheet floats this far above the body: too little to see, but enough
+// that depth rounding never lets the body flicker through it.
+const SURFACE_M = 5000
+// The walls are plain biome colour, stacked from bands that darken towards the
+// ground (MapLibre's own wall gradient is too faint to see at this scale). The
+// top band has about the average tone of the living surface.
+const WALL_BANDS = Array.from({ length: 8 }, (_, i) => `selected-wall-${i}`)
+const WALL_SHADE = { ground: 0.3, top: 0.74 }
 // Eased height tween: `h` chases `target` every frame so the column rises and
 // settles smoothly rather than popping in.
 const column = { h: 0, target: 0, color: '#35b36b' }
@@ -677,19 +685,35 @@ function addSelectionLayers() {
     texSupported = false
   }
   try {
+    // Fully opaque: any translucency lets the far walls and their top edges
+    // ghost through the near ones, which reads as stray diagonal streaks and
+    // extra borders on the column.
+    for (const id of WALL_BANDS) {
+      map.addLayer({
+        id,
+        type: 'fill-extrusion',
+        source: 'selected-src',
+        paint: {
+          'fill-extrusion-height': 0,
+          'fill-extrusion-base': 0,
+          'fill-extrusion-opacity': 1,
+          'fill-extrusion-vertical-gradient': false,
+        },
+      })
+    }
+    // The living surface lies on top as a sheet of its own. A pattern on the
+    // body itself would also wrap around the walls, repeating at every corner.
     map.addLayer({
-      id: 'selected-extrusion',
+      id: 'selected-surface',
       type: 'fill-extrusion',
       source: 'selected-src',
+      layout: { visibility: 'none' },
       paint: {
         'fill-extrusion-color': column.color,
         'fill-extrusion-height': 0,
         'fill-extrusion-base': 0,
-        // Fully opaque: any translucency lets the far walls and their top
-        // edges ghost through the near ones, which reads as stray diagonal
-        // streaks and extra borders on the column.
         'fill-extrusion-opacity': 1,
-        'fill-extrusion-vertical-gradient': true,
+        'fill-extrusion-vertical-gradient': false,
       },
     })
   } catch (_) {
@@ -736,8 +760,13 @@ function updateSelection(region) {
   }
 
   column.color = biomeColor(region.biome_key)
-  if (map.getLayer('selected-extrusion')) {
-    map.setPaintProperty('selected-extrusion', 'fill-extrusion-color', column.color)
+  if (map.getLayer('selected-surface')) {
+    WALL_BANDS.forEach((id, i) => {
+      const up = i / (WALL_BANDS.length - 1)
+      const shade = WALL_SHADE.ground + (WALL_SHADE.top - WALL_SHADE.ground) * up
+      map.setPaintProperty(id, 'fill-extrusion-color', mixHex('#04100c', column.color, shade))
+    })
+    map.setPaintProperty('selected-surface', 'fill-extrusion-color', column.color)
     // The ground ring shows through the translucent top face as a stray inner
     // border while the column is up — keep it only for the no-extrusion fallback.
     map.setPaintProperty('selected-ring', 'line-opacity', 0)
@@ -748,14 +777,14 @@ function updateSelection(region) {
       livingTex.rgb = hexToRgb(column.color)
       livingTex.dirty = true
       texActive = true
-      map.setPaintProperty('selected-extrusion', 'fill-extrusion-pattern', TEX_ID)
+      map.setPaintProperty('selected-surface', 'fill-extrusion-pattern', TEX_ID)
+      map.setLayoutProperty('selected-surface', 'visibility', 'visible')
     }
   }
   map.setPaintProperty('selected-ring', 'line-color', column.color)
-  // Catalogue regions rise with the same softened outline the map draws; an area
-  // the user searched for keeps its exact shape.
-  const catalogued = region.id && props.regions.some((r) => r.id === region.id)
-  const shape = catalogued ? softenGeometry(geom) : geom
+  // Catalogue regions rise with the same outline the map draws; an area the user
+  // searched for has none and keeps its exact shape.
+  const shape = region.outline ?? geom
   map.getSource('selected-src').setData({
     type: 'FeatureCollection',
     features: [{ type: 'Feature', properties: {}, geometry: shape }],
@@ -780,9 +809,19 @@ function updateSelection(region) {
   }
 }
 
+function setColumnHeight(h) {
+  WALL_BANDS.forEach((id, i) => {
+    map.setPaintProperty(id, 'fill-extrusion-base', (h * i) / WALL_BANDS.length)
+    map.setPaintProperty(id, 'fill-extrusion-height', (h * (i + 1)) / WALL_BANDS.length)
+  })
+  // Base = height: a sheet without sides, so its pattern never shows on an edge.
+  map.setPaintProperty('selected-surface', 'fill-extrusion-base', h + SURFACE_M)
+  map.setPaintProperty('selected-surface', 'fill-extrusion-height', h + SURFACE_M)
+}
+
 // Frame-rate-independent easing of the column height toward its target.
 function tweenColumn(dt) {
-  if (!map.getLayer('selected-extrusion')) return
+  if (!map.getLayer('selected-surface')) return
   const k = Math.min(1, dt * 5.5)
   const next = column.h + (column.target - column.h) * k
   // Snap-and-clear once a lowering column has effectively bottomed out — the
@@ -790,10 +829,10 @@ function tweenColumn(dt) {
   if (column.target === 0 && next < 200) {
     if (column.h !== 0) {
       column.h = 0
-      map.setPaintProperty('selected-extrusion', 'fill-extrusion-height', 0)
+      setColumnHeight(0)
       if (texActive) {
         texActive = false
-        map.setPaintProperty('selected-extrusion', 'fill-extrusion-pattern', undefined)
+        map.setLayoutProperty('selected-surface', 'visibility', 'none')
       }
       if (map.getLayer('selected-ring')) {
         map.setPaintProperty('selected-ring', 'line-opacity', 0.95)
@@ -805,7 +844,7 @@ function tweenColumn(dt) {
   }
   if (Math.abs(next - column.h) >= 1) {
     column.h = next
-    map.setPaintProperty('selected-extrusion', 'fill-extrusion-height', Math.max(0, next))
+    setColumnHeight(Math.max(0, next))
   }
 }
 
