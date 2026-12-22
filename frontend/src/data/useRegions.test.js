@@ -6,20 +6,15 @@ import { i18n } from '../i18n/index.js'
 import { useRegions } from './useRegions.js'
 
 const json = (body) => ({ ok: true, status: 200, json: async () => body })
-const catalogue = (currency) => ({
-  regions: [{ id: 'amazon', name: 'Amazon Basin', biome_key: 'tropical_rainforest', currency, geometry: null }],
-})
-
 const border = { type: 'MultiPolygon', coordinates: [[[[0, 0], [1, 0], [1, 1], [0, 0]]]] }
+const catalogue = (currency) => ({
+  regions: [{ id: 'amazon', name: 'Amazon Basin', biome_key: 'tropical_rainforest', currency, geometry: border }],
+})
 
 let pending
 beforeEach(() => {
   pending = {}
   vi.stubGlobal('fetch', vi.fn((url) => new Promise((resolve) => {
-    if (url === '/region-shapes.json') {
-      pending.shapes = () => resolve(json({ amazon: border }))
-      return
-    }
     pending[new URL(url, 'http://x').searchParams.get('currency')] = () => resolve(json(catalogue(
       new URL(url, 'http://x').searchParams.get('currency'),
     )))
@@ -35,19 +30,14 @@ function setup() {
   return api
 }
 
-describe('useRegions outlines', () => {
-  it('shows the catalogue first and swaps in the real borders when they arrive', async () => {
+describe('useRegions geometry', () => {
+  it('draws exactly the geometry that is valued', async () => {
     const { regions, biomeLayers, load } = setup()
     load('USD')
     pending.USD()
     await flushPromises()
-    expect(regions.value).toHaveLength(1) // not held up by the borders file
-
-    pending.shapes()
-    await flushPromises()
-    expect(regions.value[0].outline).toEqual(border)
+    expect(regions.value[0].geojson).toEqual(border)
     expect(biomeLayers.value[0].geojson.features[0].geometry).toEqual(border)
-    expect(regions.value[0].geojson).toBe(null) // the valued geometry is untouched
   })
 })
 

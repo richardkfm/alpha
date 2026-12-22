@@ -143,7 +143,8 @@ The visual centrepiece is a **full-screen world map** — a 3D MapLibre globe
   mangrove, inland wetland, freshwater, temperate grassland, cropland, peri-urban,
   tundra, and desert/xeric shrubland), each as a separately toggleable,
   colour-coded layer. The catalogue is served pre-valued by the backend from
-  `GET /api/v1/regions` (see `backend/regions.py`, `backend/data/regions.geojson`)
+  `GET /api/v1/regions` (see `backend/regions.py`, `backend/data/regions.geojson`,
+  built from `region-footprints.geojson` by `scripts/build-regions.py`)
   rather than hardcoded in the frontend, so adding regions is a data change.
 - A **display-style switch** (in the Layers panel) renders the same areas three
   ways: filled **polygons**, value-proportional **bubbles** at each region's

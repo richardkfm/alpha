@@ -188,7 +188,7 @@ def _domains() -> List[Dict[str, Any]]:
             "id": "region_catalogue",
             "label": "Region catalogue",
             "category": "geospatial",
-            "status": _PLACEHOLDER,
+            "status": _REFERENCE,
             "sources": [
                 {
                     "citation": regions_meta.get("source", {}).get("primary", ""),
@@ -196,8 +196,9 @@ def _domains() -> List[Dict[str, Any]]:
                 }
             ],
             "as_of": regions_meta.get("source", {}).get("as_of", ""),
-            "note": f"{regions_meta.get('count', 0)} illustrative named-ecosystem footprints "
-            "for map display and Compare.",
+            "note": f"{regions_meta.get('count', 0)} named ecosystems fitted to real "
+            "ecoregion borders and lake shores, generalised for display. The drawn shape is "
+            "the valued shape.",
             "exposed_via": ["GET /api/v1/regions"],
         },
         {

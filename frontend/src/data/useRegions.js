@@ -9,20 +9,7 @@ import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { biomeColor } from './biomeMeta.js'
 import { useBiomeMeta } from './useBiomeMeta.js'
-import { centroid, softenGeometry } from './geo.js'
-
-// Real borders to draw each region with (scripts/build-region-shapes.py), keyed
-// by region id. Fetched once; without the file the catalogue outline is drawn.
-let shapesRequest = null
-function loadShapes() {
-  shapesRequest ||= fetch('/region-shapes.json')
-    .then((res) => (res.ok ? res.json() : {}))
-    .catch(() => {
-      shapesRequest = null // offline for a moment: try again with the next load
-      return {}
-    })
-  return shapesRequest
-}
+import { centroid } from './geo.js'
 
 export function useRegions() {
   const { t, locale } = useI18n()
@@ -37,12 +24,6 @@ export function useRegions() {
   const ecoLoading = ref(false)
   const ecoLoaded = ref(false)
 
-  // `outline` is display only: what the maps draw. Valuations use `geojson`. The
-  // borders load beside the catalogue and never hold it up; until they arrive (or
-  // if they don't), the softened catalogue outline stands in.
-  let shapes = null
-  const withOutline = (r) => ({ ...r, outline: shapes?.[r.id] ?? softenGeometry(r.geometry) })
-
   // Only the newest load may land: switching USD -> EUR -> BRL quickly let a
   // slow EUR response arrive last and leave the catalogue (Compare, bubbles,
   // bar ceilings) priced in EUR under an active BRL button.
@@ -55,16 +36,11 @@ export function useRegions() {
     loading.value = true
     error.value = ''
     try {
-      loadShapes().then((loadedShapes) => {
-        if (shapes === loadedShapes) return
-        shapes = loadedShapes
-        regions.value = regions.value.map(withOutline)
-      })
       const res = await fetch(`/api/v1/regions?currency=${encodeURIComponent(currency)}`)
       if (!res.ok) throw new Error(`regions HTTP ${res.status}`)
       const body = await res.json()
       if (req !== latestLoad) return
-      regions.value = (body.regions || []).map((r) => withOutline({
+      regions.value = (body.regions || []).map((r) => ({
         ...r,
         // Alias geometry -> geojson and gdp_callout -> gdpCallout so the existing
         // valuation POST (App.fetchValuation) and SidePanel keep working unchanged.
@@ -116,7 +92,7 @@ export function useRegions() {
         features: byBiome[key].map((r) => ({
           type: 'Feature',
           properties: { regionId: r.id, name: r.name },
-          geometry: r.outline,
+          geometry: r.geometry,
         })),
       },
     }))

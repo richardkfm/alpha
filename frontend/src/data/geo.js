@@ -65,6 +65,28 @@ export function centroid(geometry) {
   return null
 }
 
+// Middle and widest span (degrees) of a geometry, to frame it with the camera.
+// Null for shapes across the antimeridian, whose plain bounds circle the globe.
+export function frameOf(geometry) {
+  const polys = geometry?.type === 'Polygon' ? [geometry.coordinates] : geometry?.coordinates
+  if (!polys?.length) return null
+  let [w, s, e, n] = [Infinity, Infinity, -Infinity, -Infinity]
+  for (const [outer] of polys) {
+    for (const [lng, lat] of outer) {
+      w = Math.min(w, lng)
+      e = Math.max(e, lng)
+      s = Math.min(s, lat)
+      n = Math.max(n, lat)
+    }
+  }
+  if (!(e - w < 180)) return null
+  const lat = (s + n) / 2
+  return {
+    center: [(w + e) / 2, lat],
+    span: Math.max((e - w) * Math.cos((lat * Math.PI) / 180), n - s),
+  }
+}
+
 function toLngLat({ lng, lat }) {
   return [lng, lat]
 }
@@ -136,36 +158,4 @@ export function parseAreaInput(raw) {
     }
   }
   throw new Error('Enter "lat, lng", a "w, s, e, n" box, or paste a GeoJSON polygon.')
-}
-
-// Round the corners of a coarse outline (Chaikin corner cutting) so catalogue
-// regions read as landscapes, not boxes. Display only: the valuation always
-// uses the original geometry. Rings that already carry detail are left alone.
-const DETAILED_RING = 40
-function softenRing(ring, passes) {
-  if (ring.length < 4 || ring.length > DETAILED_RING) return ring
-  let pts = ring.slice(0, -1) // drop the closing duplicate
-  for (let p = 0; p < passes; p++) {
-    pts = pts.flatMap(([x0, y0], i) => {
-      const [x1, y1] = pts[(i + 1) % pts.length]
-      return [
-        [x0 * 0.8 + x1 * 0.2, y0 * 0.8 + y1 * 0.2],
-        [x0 * 0.2 + x1 * 0.8, y0 * 0.2 + y1 * 0.8],
-      ]
-    })
-  }
-  return [...pts, pts[0]]
-}
-
-export function softenGeometry(geometry, passes = 3) {
-  if (geometry?.type === 'Polygon') {
-    return { ...geometry, coordinates: geometry.coordinates.map((r) => softenRing(r, passes)) }
-  }
-  if (geometry?.type === 'MultiPolygon') {
-    return {
-      ...geometry,
-      coordinates: geometry.coordinates.map((poly) => poly.map((r) => softenRing(r, passes))),
-    }
-  }
-  return geometry
 }

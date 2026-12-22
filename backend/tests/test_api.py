@@ -193,3 +193,26 @@ def test_unknown_explicit_biome_is_rejected_not_valued_as_the_default():
         "/api/v1/valuation/export", params={"format": "csv", "biome": "nope"}, json=AMAZON
     )
     assert export.status_code == 422
+
+
+def test_catalogue_values_land_not_sea():
+    """Regions used to be hand-set boxes: two thirds of Southeast Asia was sea,
+    and nearly all of inland Borneo was valued as mangrove."""
+    area_km2 = {
+        r["id"]: r["area"]["sqm"] / 1e6 for r in client.get("/api/v1/regions").json()["regions"]
+    }
+    assert 1_300_000 < area_km2["southeast-asia"] < 1_600_000
+    assert area_km2["mangroves-borneo"] < 15_000
+    assert area_km2["mesoamerican-mangroves"] < 5_000
+    # Published lake surfaces in km2: all five Great Lakes, Baikal, Victoria.
+    assert abs(area_km2["great-lakes"] / 244_100 - 1) < 0.05
+    assert abs(area_km2["lake-baikal"] / 31_700 - 1) < 0.05
+    assert abs(area_km2["lake-victoria"] / 68_900 - 1) < 0.05
+
+
+def test_every_region_revalues_to_its_catalogue_figure():
+    """The panel posts the drawn geometry back; it must price exactly the same."""
+    for region in client.get("/api/v1/regions").json()["regions"]:
+        res = client.post(f"/api/v1/valuation?biome={region['biome_key']}", json=region["geometry"])
+        assert res.status_code == 200, region["id"]
+        assert res.json()["area"] == region["area"]

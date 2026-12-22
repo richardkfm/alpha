@@ -7,8 +7,9 @@ This powers two frontend surfaces from a single API call:
   - the map overlays (one toggleable layer per biome), and
   - the Compare view (side-by-side Total Ecosystem Value breakdowns).
 
-The geometries are coarse, illustrative footprints — not authoritative
-boundaries. Each feature's ``biome_key`` is authoritative (it comes from the
+The geometries follow real ecoregion borders and lake shores, generalised for
+display (built by ``scripts/build-regions.py``) — not survey-grade boundaries.
+What the maps draw is exactly what is valued. Each feature's ``biome_key`` is authoritative (it comes from the
 dataset) so we value with it directly rather than re-classifying.
 """
 from __future__ import annotations

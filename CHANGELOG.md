@@ -24,9 +24,11 @@ This file starts at 0.4.0. Earlier phases predate it and are described in
   still use the original geometry.
 - **Regions have their real borders** on the globe, the flat map and the raised
   column: ecoregion borders (RESOLVE Ecoregions 2017, CC BY 4.0) and lake shores
-  (Natural Earth), fitted to the catalogue by `scripts/build-region-shapes.py`.
+  (Natural Earth), fitted by `scripts/build-regions.py`.
   Cropland, city and some other regions keep a soft outline where the source has
-  no border. Display only: areas and values still come from the catalogue polygon.
+  no border.
+- **The globe flies closer to small regions** when they are selected, so mangrove
+  strips and lakes are no longer specks.
 - **Plain, shaded walls on the raised column.** The living surface now covers the
   top only, so its pattern no longer repeats around the edges.
 - **Cleaner raised columns on ordinary screens:** the living surface no longer
@@ -41,6 +43,15 @@ This file starts at 0.4.0. Earlier phases predate it and are described in
 
 ### Data & accuracy
 
+- **Region values count the land they name, not the sea around it.** The
+  catalogue's hand-set boxes took in open sea and other biomes. Every region is
+  now valued on the same real-border shape the maps draw. The catalogue total
+  falls from $2,700B to $1,528B a year. Largest changes: Borneo mangroves
+  $448B → $8B and Mesoamerican mangroves $97B → $3B (nearly all of their area was
+  inland, not mangrove), Southeast Asia $371B → $99B (two thirds was sea),
+  Canadian boreal $243B → $185B, Congo $169B → $125B. A few rise, such as the
+  Sahara, $16B → $19B. The Great Lakes box missed Superior and Erie; all five
+  lakes now count. Rough corners live in `region-footprints.geojson`.
 - **Full recalibration of every biome coefficient** (`backend/reference_data.py`,
   `backend/METHODOLOGY.md`). Non-carbon values are now derived in code from the
   published ESVD table cells they rest on (Brander et al. 2024; de Groot et al.

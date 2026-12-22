@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Build frontend/public/region-shapes.json, the drawn outline of every region.
+"""Build backend/data/regions.geojson, the region catalogue the app values.
 
-The catalogue (backend/data/regions.geojson) stores each region as a handful of
-corners. For the maps, this fits those corners to real borders: ecoregions of
-the same biome, lake shores for freshwater, or the coastline where the source
-has no matching biome (cropland, cities). Display only: valuations keep using
-the catalogue polygon and never read this file.
+backend/data/region-footprints.geojson describes each region by a handful of
+hand-set corners, which take in sea and other biomes. This fits them to real
+borders: ecoregions of the same biome, lake shores for freshwater, or the
+coastline where the source has no matching biome (cropland, cities). The result
+is both what the maps draw and what is valued, so picture, area and money agree.
+Edit names and texts in the footprints file, then rebuild.
 
 Sources, downloaded by hand into one folder:
   https://storage.googleapis.com/teow2016/Ecoregions2017.zip
@@ -14,7 +15,7 @@ Sources, downloaded by hand into one folder:
       Natural Earth 1:10m lakes, public domain
 
     pip install shapely pyogrio geopandas
-    python3 scripts/build-region-shapes.py <folder>
+    python3 scripts/build-regions.py <folder>
 """
 import json
 import sys
@@ -29,13 +30,15 @@ from shapely.ops import unary_union
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "backend" / "data"
-OUT = ROOT / "frontend" / "public" / "region-shapes.json"
+SRC = DATA / "region-footprints.geojson"
+OUT = DATA / "regions.geojson"
 
 DETAIL = 180  # outline steps across a region
 MOSTLY_INSIDE = 0.5  # an ecoregion this far inside the region is taken whole
 ENOUGH = 0.25  # share of the region's land its own biome must cover
-MAX_GROWTH = 1.2  # never draw a region much larger than the area it is valued on
+MAX_GROWTH = 1.2  # never grow a region far beyond its footprint
 MIN_PIECE = 0.003  # islands and holes below this share of the region are dropped
+MAX_DRIFT = 0.04  # thinning the outline may change the area by this much at most
 
 
 def polygons(geometry):
@@ -61,22 +64,30 @@ def rounded(polygon):
     return Polygon(ring)
 
 
-def tidy(geometry, region_area):
-    step = region_area**0.5 / DETAIL
-    # Closing, then opening: fills hairline gaps and removes threads too thin to draw.
-    geometry = geometry.buffer(step, quad_segs=2).buffer(-2 * step, quad_segs=2)
-    geometry = make_valid(geometry.buffer(step, quad_segs=2).simplify(step))
-    smallest = MIN_PIECE * region_area
-    kept = [
-        Polygon(p.exterior, [h for h in p.interiors if Polygon(h).area > smallest])
-        for p in polygons(geometry)
-        if p.area > smallest
-    ]
-    return set_precision(MultiPolygon(kept), 0.001)
+def tidy(exact):
+    """Thin the outline to what the maps can show, keeping the area honest."""
+    step = exact.area**0.5 / DETAIL
+    while True:
+        # Closing fills hairline gaps between neighbouring ecoregions.
+        geometry = exact.buffer(step / 2, quad_segs=2).buffer(-step / 2, quad_segs=2)
+        geometry = make_valid(geometry.simplify(step))
+        smallest = MIN_PIECE * exact.area
+        kept = [
+            Polygon(p.exterior, [h for h in p.interiors if Polygon(h).area > smallest])
+            for p in polygons(geometry)
+            if p.area > smallest
+        ]
+        fitted = set_precision(MultiPolygon(kept), 0.001)
+        if abs(fitted.area / exact.area - 1) <= MAX_DRIFT:
+            return fitted
+        # Thin strips (mangroves) and scattered islands need a finer outline.
+        step /= 2
+        exact = merge(p for p in polygons(exact) if p.area > smallest / 100)
 
 
 def fit(region, biome, folder, biome_keys):
-    outline = merge([rounded(p) for p in polygons(region)])
+    # Mangrove strips are cut across, not through open country: nothing to round.
+    outline = region if biome == "mangrove" else merge(rounded(p) for p in polygons(region))
     west, south, east, north = region.bounds
     pad = max(east - west, north - south) / 2 + 0.5
     box = (west - pad, south - pad, east + pad, north + pad)
@@ -86,7 +97,7 @@ def fit(region, biome, folder, biome_keys):
         water = [make_valid(g) for g in lakes.geometry]
         # Whole lakes, so a shore never ends at the catalogue's straight edge.
         water = merge(g for g in water if g.intersection(outline).area >= MOSTLY_INSIDE * g.area)
-        return tidy(water, region.area), "lake shores"
+        return tidy(water), "lake shores"
 
     own, land = [], []
     frame = pyogrio.read_dataframe(
@@ -104,12 +115,16 @@ def fit(region, biome, folder, biome_keys):
         if biome_keys.get(name) == biome:
             own.append((inside, geometry if inside.area >= MOSTLY_INSIDE * full_area else inside))
     ground = merge(land)
-    if own and merge(i for i, _ in own).area >= ENOUGH * ground.area:
+    # Mangroves are narrow coastal strips: a small share of the land is the real
+    # picture there, not a sign that the source lacks the biome.
+    if own and (
+        biome == "mangrove" or merge(i for i, _ in own).area >= ENOUGH * ground.area
+    ):
         natural = merge(g for _, g in own)
         if natural.area <= MAX_GROWTH * region.area:
-            return tidy(natural, region.area), "ecoregions"
-        return tidy(merge(i for i, _ in own), region.area), "ecoregions, cut"
-    return tidy(ground, region.area), "coastline"
+            return tidy(natural), "ecoregions"
+        return tidy(merge(i for i, _ in own)), "ecoregions, cut"
+    return tidy(ground), "coastline"
 
 
 def build(feature, folder, biome_keys):
@@ -118,7 +133,7 @@ def build(feature, folder, biome_keys):
     region = merge(make_valid(p) for p in polygons(shape(feature["geometry"])))
     fitted, source = fit(region, props["biome_key"], folder, biome_keys)
     share = fitted.area / region.area
-    return props["id"], None if fitted.is_empty else mapping(fitted), source, share
+    return {**feature, "geometry": mapping(fitted)}, source, share
 
 
 def main():
@@ -126,16 +141,16 @@ def main():
     # The app's own mapping from source biome to valuation biome.
     simplified = json.loads((DATA / "ecoregions.geojson").read_text())["features"]
     biome_keys = {f["properties"]["wwf_biome"]: f["properties"]["biome_key"] for f in simplified}
-    features = json.loads((DATA / "regions.geojson").read_text())["features"]
-    shapes = {}
+    catalogue = json.loads(SRC.read_text())
+    features = []
     with ProcessPoolExecutor() as pool:
         job = partial(build, folder=folder, biome_keys=biome_keys)
-        for region_id, geometry, source, share in pool.map(job, features):
-            print(f"{region_id:26} {source:16} {share:.2f} of catalogue area", flush=True)
-            if geometry:  # otherwise the maps keep the catalogue outline
-                shapes[region_id] = geometry
-    OUT.write_text(json.dumps(shapes, separators=(",", ":")))
-    print(f"{OUT.relative_to(ROOT)}: {OUT.stat().st_size / 1024:.0f} KB, {len(shapes)} regions")
+        for feature, source, share in pool.map(job, catalogue["features"]):
+            print(f"{feature['properties']['id']:26} {source:16} {share:.2f} of footprint", flush=True)
+            features.append(feature)
+    catalogue["features"] = features
+    OUT.write_text(json.dumps(catalogue, ensure_ascii=False, separators=(",", ":")) + "\n")
+    print(f"{OUT.relative_to(ROOT)}: {OUT.stat().st_size / 1024:.0f} KB, {len(features)} regions")
 
 
 if __name__ == "__main__":
