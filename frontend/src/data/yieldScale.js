@@ -1,4 +1,5 @@
-// alpha — cross-biome scale for service-yield bars.
+// alpha — cross-biome scale for the Compare dashboard's service-yield bars.
+// (The side panel's bars show each service's share of one region instead.)
 //
 // Bars encode *magnitude vs the richest biome*, not composition within a region:
 // a service's bar fills relative to the strongest biome for that same service.

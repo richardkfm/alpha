@@ -60,7 +60,7 @@ const {
 } = useRegions()
 
 // Per-service cross-biome ceilings (max across the catalogue), so yield bars in
-// the side panel and Compare dashboard show magnitude vs the strongest biome
+// the Compare dashboard show magnitude vs the strongest biome
 // rather than maxing out the dominant service of every region. Re-priced
 // catalogue ⇒ ceilings track the active currency, matching the values they scale.
 const serviceMax = computed(() => serviceCeilings(regions.value))
@@ -436,7 +436,6 @@ function closePanel() {
               v-if="selectedRegion"
               :region="selectedRegion"
               :valuation="valuation"
-              :ceilings="serviceMax"
               :loading="loading"
               :backend-online="backendOnline"
               :error="errorMsg"

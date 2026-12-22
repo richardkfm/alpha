@@ -10,6 +10,7 @@ import { describe, it, expect } from 'vitest'
 import * as F from './formatNumber.js'
 
 export const { COMPACT_FROM, SQM_PER_HA } = F
+const { formatHeadline } = F
 
 // Intl separates an amount from its symbol with a non-breaking space (U+00A0),
 // and that is correct — it stops "91,2 Bio." wrapping away from its "€". It
@@ -330,5 +331,34 @@ describe('missing values', () => {
   it('treats zero as a real value, not a missing one', () => {
     expect(formatMoney(0, { locale: 'de', currency: 'EUR' })).toBe('0 €')
     expect(formatCount(0, { locale: 'de' })).toBe('0')
+  })
+})
+
+describe('formatHeadline', () => {
+  const text = (n, opts) =>
+    formatHeadline(n, n, opts)
+      .map((p) => p.text)
+      .join('')
+      .replace(/\s/g, ' ')
+
+  it('writes the scale word out in every language', () => {
+    expect(text(440.7e9, { locale: 'en', currency: 'USD' })).toBe('$440.7 billion')
+    expect(text(14.7e12, { locale: 'en', currency: 'USD' })).toBe('$14.7 trillion')
+    expect(text(440.7e9, { locale: 'de', currency: 'EUR' })).toBe('440,7 Milliarden €')
+    expect(text(14.7e12, { locale: 'es', currency: 'EUR' })).toBe('14,7 billones €')
+  })
+
+  it('marks the scale word so it can be set smaller', () => {
+    const words = formatHeadline(440.7e9, 440.7e9, { locale: 'en' }).filter((p) => p.word)
+    expect(words.map((p) => p.text.replace(/\s/g, ' '))).toEqual([' billion'])
+  })
+
+  it('keeps the scale steady while counting up', () => {
+    const mid = formatHeadline(220.35e9, 440.7e9, { locale: 'en' })
+    expect(mid.at(-1).text.trim()).toBe('billion')
+  })
+
+  it('leaves small figures alone', () => {
+    expect(text(12345, { locale: 'en', currency: 'USD' })).toBe('$12,345')
   })
 })

@@ -52,6 +52,7 @@ function money(currency, extra) {
 }
 
 const COMPACT = { notation: 'compact', compactDisplay: 'short', maximumFractionDigits: 1 }
+const COMPACT_LONG = { ...COMPACT, compactDisplay: 'long' }
 
 const NBSP = ' '
 
@@ -71,12 +72,15 @@ function needsGap(a, b) {
 
 /** Concatenate Intl parts, keeping a scale word and a currency symbol apart. */
 export function joinNumberParts(parts) {
-  let out = ''
-  for (let i = 0; i < parts.length; i++) {
-    if (i > 0 && needsGap(parts[i - 1].type, parts[i].type)) out += NBSP
-    out += parts[i].value
-  }
-  return out
+  return withGaps(parts)
+    .map((p) => p.value)
+    .join('')
+}
+
+function withGaps(parts) {
+  return parts.flatMap((p, i) =>
+    i > 0 && needsGap(parts[i - 1].type, p.type) ? [{ type: 'literal', value: NBSP }, p] : [p],
+  )
 }
 
 // --- pure formatters --------------------------------------------------------
@@ -162,20 +166,60 @@ export function formatPercent(n, { locale = 'en' } = {}) {
  * rather than a 10**n table, so it stays right for Spanish, which skips 10^9.
  */
 export function formatLikeTarget(n, target, opts = {}) {
+  const parts = likeTargetParts(n, target, opts, COMPACT)
+  return parts ? joinNumberParts(parts) : formatMoney(n, opts)
+}
+
+/**
+ * The same figure with its scale word written out, split for display:
+ * `[{ text: '$440.7', word: false }, { text: ' billion', word: true }]`.
+ *
+ * "B" and "T" are one letter apart and a factor of 1000; spelled out they can't
+ * be mistaken. The split lets the panel set the word smaller than the digits.
+ */
+export function formatHeadline(n, target, opts = {}) {
+  const parts = likeTargetParts(n, target, opts, COMPACT_LONG)
+  if (!parts) return [{ text: formatMoney(n, opts), word: false }]
+  const out = []
+  for (const p of withGaps(parts)) {
+    // Everything but the number itself steps back once the scale word appears,
+    // so a trailing symbol ("440,7 Milliarden €") stays with the word.
+    const word = p.type === 'compact' || p.type === 'literal' || !!out.at(-1)?.word
+    const last = out[out.length - 1]
+    if (last && last.word === word) last.text += p.value
+    else out.push({ text: p.value, word })
+  }
+  return out
+}
+
+// CLDR has no long compact patterns for currencies, so engines quietly fall back
+// to "$440.7B". Take the plain number's long form ("440.7 billion") and set it
+// where the currency format puts its digits, which keeps the symbol on the
+// locale's own side.
+function longMoneyParts(v, locale, currency) {
+  const digits = nf(locale, COMPACT_LONG).formatToParts(v)
+  const isNumeric = (p) => ['integer', 'decimal', 'fraction', 'group'].includes(p.type)
+  const frame = nf(locale, money(currency, { maximumFractionDigits: 0 })).formatToParts(1)
+  return frame.flatMap((p) => (isNumeric(p) ? digits : [p]))
+}
+
+// Shared by the two above. Null when the figure is too small to abbreviate.
+function likeTargetParts(n, target, opts, compact) {
   const v = num(n)
   const t = num(target)
-  if (v == null) return EMPTY
-  if (t == null || Math.abs(t) < COMPACT_FROM) return formatMoney(v, opts)
+  if (v == null || t == null || Math.abs(t) < COMPACT_FROM) return null
 
   const { locale = 'en', currency = 'USD' } = opts
-  const f = nf(locale, money(currency, COMPACT))
-  const parts = f.formatToParts(t)
-  if (!parts.some((p) => p.type === 'compact')) return formatMoney(v, opts)
+  const parts =
+    compact === COMPACT_LONG
+      ? longMoneyParts(t, locale, currency)
+      : nf(locale, money(currency, compact)).formatToParts(t)
+  if (!parts.some((p) => p.type === 'compact')) return null
 
   // Reassemble the target's own output, swapping its digits for the scaled
   // frame value and leaving the literals, symbol and scale word untouched.
   const mantissa = mantissaOf(parts)
-  if (mantissa === 0) return formatMoney(v, opts)
+  if (mantissa === 0) return null
   const scaled = v / (t / mantissa)
   // Match the target's own precision — CLDR drops the fraction once the
   // mantissa reaches four digits ("1500 M"), and the final frame has to land on
@@ -201,7 +245,7 @@ export function formatLikeTarget(n, target, opts = {}) {
       rebuilt.push(p)
     }
   }
-  return joinNumberParts(rebuilt)
+  return rebuilt
 }
 
 // Rebuild the numeric value of a formatted number from its parts, so we learn

@@ -149,24 +149,28 @@
       "area": "Área",
       "intactness": "Integridad",
       "intactnessTitle": "Entrega el {pct} del valor que esta tierra produciría totalmente intacta",
-      "potentialSub": "de {value}/año de potencial"
+      "potentialSub": "de {value}/año de potencial",
+      "areaOf": "≈ {multiple} la superficie de {country}"
     },
     "yields": {
-      "heading": "Rendimientos de servicios",
-      "unit": "{currency} / ha / año",
-      "scale": "Longitud de la barra = valor frente al bioma más fuerte para ese servicio",
+      "heading": "De dónde viene el valor",
+      "unit": "parte · {currency} / ha / año",
       "rowTitle": "{label} — {share}% del valor de esta región"
     },
     "tev": {
       "label": "Valor Total del Ecosistema",
       "unit": "por hectárea y año",
       "perYear": "/ año",
-      "annualUnit": "por año, en toda esta área"
+      "annualUnit": "por año, en toda esta área",
+      "person": "por cada persona del planeta, al año",
+      "personTitle": "El valor anual dividido entre unos 8200 millones de personas (ONU, 2024)",
+      "pitch": "de una superficie como un campo de fútbol, al año",
+      "pitchTitle": "Un campo de 105 × 68 m, unas 0,7 hectáreas"
     },
     "asset": {
       "label": "Valor del activo en pie",
       "discountGroup": "Tasa de descuento",
-      "sub": "valor en el balance, dejado en pie — flujo perpetuo al {rate}%",
+      "sub": "Como una cuenta de ahorro: con un interés del {rate} %, esta suma pagaría el valor anual para siempre.",
       "subTitle": "El flujo anual de servicios ecosistémicos capitalizado como perpetuidad — el valor en el balance de dejar esta tierra en pie"
     },
     "conversion": {
@@ -179,7 +183,7 @@
       "redLines": "Líneas rojas",
       "redLinesTitle": "Líneas rojas — pérdidas irreversibles",
       "perpetualLiability": "Pasivo perpetuo",
-      "liabilitySub": "~{loss}/año de servicios perdidos, adeudados a perpetuidad — {incidence}",
+      "liabilitySub": "Unos {loss} en servicios perdidos cada año, para siempre. Ese coste lo asumen la sociedad, quienes viven río abajo y las generaciones futuras, no quien transforma la tierra.",
       "systemicTagBold": "×{mult} sistémico",
       "systemicTagRest": "— la tierra intacta y escasa sostiene más allá de la parcela misma.",
       "carbonDebt": "+ ~{amount} de carbono almacenado liberado — una vez, en gran parte de forma irreversible.",
@@ -235,7 +239,7 @@
       },
       "numbers": {
         "title": "Lee las tres cifras principales",
-        "body": "Valor del activo en pie: lo que vale la tierra intacta. Valor Ecosistémico Total: los servicios que presta cada año. Pasivo perpetuo: el coste permanente si se transformara."
+        "body": "Valor Total del Ecosistema: los servicios que presta cada año. Valor del activo en pie: lo que vale la tierra intacta. Pasivo perpetuo: el coste permanente si se transformara."
       },
       "search": {
         "title": "Valora tu propia área",

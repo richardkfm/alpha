@@ -158,7 +158,8 @@ frontend/
         ├── biomeMeta.js        # per-biome palette + legend order
         ├── useBiomeMeta.js     # translated biome labels over biomeMeta
         ├── yields.js           # yield-category metadata
-        ├── yieldScale.js       # cross-biome bar ceilings (panel + Compare)
+        ├── yieldScale.js       # cross-biome bar ceilings (Compare)
+        ├── everyday.js         # per-person / football-pitch / country yardsticks
         ├── useCountUp.js       # eases headline KPIs toward their value
         ├── formatNumber.js     # pure locale-correct number/currency formatting
         ├── formatNumber.test.js

@@ -149,24 +149,28 @@
       "area": "Area",
       "intactness": "Intactness",
       "intactnessTitle": "Delivering {pct} of the value this land would yield fully intact",
-      "potentialSub": "of {value}/yr potential"
+      "potentialSub": "of {value}/yr potential",
+      "areaOf": "≈ {multiple} the area of {country}"
     },
     "yields": {
-      "heading": "Service yields",
-      "unit": "{currency} / ha / yr",
-      "scale": "Bar length = value vs the strongest biome for that service",
+      "heading": "Where the value comes from",
+      "unit": "share · {currency} / ha / yr",
       "rowTitle": "{label} — {share}% of this region's value"
     },
     "tev": {
       "label": "Total Ecosystem Value",
       "unit": "per hectare per year",
       "perYear": "/ yr",
-      "annualUnit": "per year, across this entire area"
+      "annualUnit": "per year, across this entire area",
+      "person": "for every person on Earth, each year",
+      "personTitle": "The yearly value divided by about 8.2 billion people (UN, 2024)",
+      "pitch": "from an area the size of a football pitch, each year",
+      "pitchTitle": "A pitch of 105 × 68 m, about 0.7 hectares"
     },
     "asset": {
       "label": "Standing asset value",
       "discountGroup": "Discount rate",
-      "sub": "worth on the balance sheet, left standing — perpetual flow at {rate}%",
+      "sub": "Like a savings account: at {rate}% interest, this sum would pay out the yearly value forever.",
       "subTitle": "The annual flow of ecosystem services capitalised as a perpetuity — the balance-sheet value of leaving this land standing"
     },
     "conversion": {
@@ -179,7 +183,7 @@
       "redLines": "Red lines",
       "redLinesTitle": "Red lines — irreversible losses",
       "perpetualLiability": "Perpetual liability",
-      "liabilitySub": "~{loss}/yr of lost services, owed in perpetuity — {incidence}",
+      "liabilitySub": "About {loss} of services lost every year, for good. The public, people downstream and future generations carry that cost, not whoever clears the land.",
       "systemicTagBold": "×{mult} systemic",
       "systemicTagRest": "— rare, intact land is load-bearing beyond the parcel itself.",
       "carbonDebt": "+ ~{amount} stored carbon released — once, largely irreversibly.",
@@ -235,7 +239,7 @@
       },
       "numbers": {
         "title": "Read the three headline figures",
-        "body": "Standing asset value — what the land is worth left intact. Total Ecosystem Value — the services it delivers per year. Perpetual liability — the permanent cost if it were converted."
+        "body": "Total Ecosystem Value — the services it delivers per year. Standing asset value — what the land is worth left intact. Perpetual liability — the permanent cost if it were converted."
       },
       "search": {
         "title": "Value your own area",

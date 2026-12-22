@@ -3,8 +3,8 @@ import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import { centroid } from '../data/geo.js'
-import { biomeColor } from '../data/biomeMeta.js'
+import { centroid, softenGeometry } from '../data/geo.js'
+import { BIOME_META, biomeColor } from '../data/biomeMeta.js'
 
 const props = defineProps({
   // Biome layer definitions and the region catalogue, both fetched from the
@@ -43,7 +43,7 @@ const COLUMN_MIN_H = 70000
 const COLUMN_MAX_H = 540000
 // Eased height tween: `h` chases `target` every frame so the column rises and
 // settles smoothly rather than popping in.
-const column = { h: 0, target: 0, color: '#2dd4bf' }
+const column = { h: 0, target: 0, color: '#35b36b' }
 
 // How much each biome's overlay "breathes" — lush, wet biomes pulse a little
 // more; arid and frozen ones are nearly still. Deliberately subtle throughout.
@@ -62,6 +62,27 @@ const BIOME_VITALITY = {
 }
 const WATER_BIOMES = new Set(['mangrove', 'wetland', 'freshwater'])
 let lastLifeTs = 0
+
+// Named regions sit above the painted biome cover, so they are filled more
+// strongly than it and edged in a paler tint of their own colour.
+const REGION_FILL = 0.34
+const REGION_LINE = 1.5
+// How much biome colour is mixed into the bare land per display style: rich
+// behind the filled regions, a hint of it where bubbles or detailed borders
+// carry the message.
+const LAND_TINT = { polygons: 0.58, bubbles: 0.34, outline: 0.24 }
+
+function mixHex(from, to, amount) {
+  const a = hexToRgb(from)
+  return `rgb(${hexToRgb(to)
+    .map((c, i) => Math.round(a[i] + (c - a[i]) * amount))
+    .join(',')})`
+}
+
+// Region edges: a paler tint on the dark globe, a deeper shade on the light one.
+function edgeColor(hex) {
+  return props.isDark ? mixHex(hex, '#ffffff', 0.45) : mixHex(hex, '#0c1f17', 0.45)
+}
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v
@@ -407,7 +428,91 @@ function addBasemap(basemap) {
     map.addLayer(layer, beforeId)
     basemapLayers.push({ id: layer.id, theme })
   }
+  tintBasemap()
   applyBasemapTheme()
+}
+
+// Water and bare land get their own colours, so the globe reads as an ocean
+// planet instead of the basemap's flat grey.
+const EARTH = {
+  dark: { water: '#0b2a40', land: '#16221f' },
+  light: { water: '#bcdcea', land: '#eef1e8' },
+}
+function tintBasemap() {
+  for (const { id, theme } of basemapLayers) {
+    const layer = map.getLayer(id)
+    if (layer?.type === 'background') {
+      map.setPaintProperty(id, 'background-color', EARTH[theme].land)
+    } else if (layer?.type === 'fill' && layer.sourceLayer === 'water') {
+      map.setPaintProperty(id, 'fill-color', EARTH[theme].water)
+    }
+  }
+}
+
+// The real shape of every biome, painted softly across the continents. Purely
+// a backdrop: only the named regions above it are clickable and valued. Built
+// by scripts/build-biome-land.py from the RESOLVE ecoregions.
+async function loadBiomeLand() {
+  const res = await fetch('/biome-land.json')
+  if (!res.ok) throw new Error(`biome-land.json: HTTP ${res.status}`)
+  return res.json()
+}
+const LAND_LAYERS = ['biome-land-fill', 'biome-land-edge']
+
+function addBiomeLand(data) {
+  if (!map || !data || map.getSource('biome-land')) return
+  map.addSource('biome-land', { type: 'geojson', data, tolerance: 0.2 })
+  // One fill and one line layer for all biomes, coloured per feature: a layer
+  // per biome would cost eleven times the draw calls on every frame.
+  map.addLayer({
+    id: 'biome-land-fill',
+    type: 'fill',
+    source: 'biome-land',
+    paint: { 'fill-antialias': false },
+  })
+  // Neighbouring ecoregions don't quite meet in the source data. An edge of
+  // constant ground width (~0.6 degrees) in the same opaque colour closes the
+  // cracks; where it spills over a coast, the basemap's water covers it.
+  map.addLayer({
+    id: 'biome-land-edge',
+    type: 'line',
+    source: 'biome-land',
+    paint: { 'line-width': ['interpolate', ['exponential', 2], ['zoom'], 0, 0.85, 7, 109] },
+  })
+  placeBiomeLand()
+  applyVisibility()
+}
+
+// Slot the cover between the active basemap's bare land and its water, so
+// coasts, lakes and borders stay crisp on top of it. Both themes' basemaps are
+// stacked in one style, so the slot moves when the theme changes.
+function placeBiomeLand() {
+  if (!map.getSource('biome-land')) return
+  const theme = props.isDark ? 'dark' : 'light'
+  const water = basemapLayers.find(
+    (l) => l.theme === theme && map.getLayer(l.id)?.sourceLayer === 'water',
+  )
+  const beforeId = water?.id ?? props.layers.map((l) => `${l.id}-glow`).find((id) => map.getLayer(id))
+  for (const id of LAND_LAYERS) map.moveLayer(id, beforeId)
+}
+
+function paintBiomeLand() {
+  if (!map.getSource('biome-land')) return
+  const bare = EARTH[props.isDark ? 'dark' : 'light'].land
+  const tint = LAND_TINT[props.displayStyle] ?? LAND_TINT.polygons
+  const keys = Object.keys(BIOME_META)
+  const color = [
+    'match',
+    ['get', 'biome_key'],
+    ...keys.flatMap((key) => [key, mixHex(bare, biomeColor(key), tint)]),
+    bare,
+  ]
+  map.setPaintProperty('biome-land-fill', 'fill-color', color)
+  map.setPaintProperty('biome-land-edge', 'line-color', color)
+  const shown = keys.filter((key) => props.visibleLayers[key])
+  for (const id of LAND_LAYERS) {
+    map.setFilter(id, ['in', ['get', 'biome_key'], ['literal', shown]])
+  }
 }
 
 function applyBasemapTheme() {
@@ -415,12 +520,16 @@ function applyBasemapTheme() {
   for (const { id, theme: t } of basemapLayers) {
     if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', t === theme ? 'visible' : 'none')
   }
+  placeBiomeLand()
+  paintBiomeLand()
 }
 
 function skyFor(dark) {
-  // Glowing atmosphere rim — cyan/blue leaning for a techie, not-natural feel.
+  // A thin blue rim of air around the planet, fading as the camera moves in.
+  const air = ['interpolate', ['linear'], ['zoom'], 0, 0.7, 3, 0.45, 6, 0]
   return dark
     ? {
+        'atmosphere-blend': air,
         'sky-color': '#0a1422',
         'sky-horizon-blend': 0.5,
         'horizon-color': '#163a5e',
@@ -429,6 +538,7 @@ function skyFor(dark) {
         'fog-ground-blend': 0.4,
       }
     : {
+        'atmosphere-blend': air,
         'sky-color': '#cfe6f5',
         'sky-horizon-blend': 0.5,
         'horizon-color': '#9fc4dd',
@@ -461,24 +571,24 @@ function addThematicLayers() {
       map.addSource(srcId, { type: 'geojson', data: l.geojson, promoteId: 'regionId' })
       layerData[l.id] = l.geojson
     }
-    // soft outer glow (under), translucent fill, crisp neon outline (over)
+    // soft outer glow (under), translucent fill, contrasting outline (over)
     map.addLayer({
       id: `${l.id}-glow`,
       type: 'line',
       source: srcId,
-      paint: { 'line-color': l.color, 'line-width': 7, 'line-blur': 7, 'line-opacity': 0.45 },
+      paint: { 'line-color': l.color, 'line-width': 9, 'line-blur': 9, 'line-opacity': 0.45 },
     })
     map.addLayer({
       id: `${l.id}-fill`,
       type: 'fill',
       source: srcId,
-      paint: { 'fill-color': l.color, 'fill-opacity': 0.16 },
+      paint: { 'fill-color': l.color, 'fill-opacity': REGION_FILL },
     })
     map.addLayer({
       id: `${l.id}-line`,
       type: 'line',
       source: srcId,
-      paint: { 'line-color': l.color, 'line-width': 1.4, 'line-opacity': 0.9 },
+      paint: { 'line-color': edgeColor(l.color), 'line-width': REGION_LINE, 'line-opacity': 0.9 },
     })
 
     // Every biome layer is real -> clicking any region drives its valuation.
@@ -633,9 +743,13 @@ function updateSelection(region) {
     }
   }
   map.setPaintProperty('selected-ring', 'line-color', column.color)
+  // Catalogue regions rise with the same softened outline the map draws; an area
+  // the user searched for keeps its exact shape.
+  const catalogued = region.id && props.regions.some((r) => r.id === region.id)
+  const shape = catalogued ? softenGeometry(geom) : geom
   map.getSource('selected-src').setData({
     type: 'FeatureCollection',
-    features: [{ type: 'Feature', properties: {}, geometry: geom }],
+    features: [{ type: 'Feature', properties: {}, geometry: shape }],
   })
   column.target = COLUMN_MIN_H + valueWeight(region) * (COLUMN_MAX_H - COLUMN_MIN_H)
 
@@ -711,8 +825,8 @@ function updateBiomeLife(ts) {
       map.setPaintProperty(`${l.id}-glow`, 'line-opacity', clamp(o, 0.2, 0.7))
     }
     if (fill && map.getLayer(`${l.id}-fill`)) {
-      const o = 0.16 * (1 + vit * 0.22 * breath + 0.1 * shimmer)
-      map.setPaintProperty(`${l.id}-fill`, 'fill-opacity', clamp(o, 0.07, 0.26))
+      const o = REGION_FILL * (1 + vit * 0.22 * breath + 0.1 * shimmer)
+      map.setPaintProperty(`${l.id}-fill`, 'fill-opacity', clamp(o, 0.2, 0.48))
     }
     i++
   }
@@ -758,14 +872,15 @@ function applyVisibility() {
     if (map.getLayer(`${l.id}-glow`)) map.setLayoutProperty(`${l.id}-glow`, 'visibility', v)
     if (map.getLayer(`${l.id}-line`)) {
       map.setLayoutProperty(`${l.id}-line`, 'visibility', v)
-      map.setPaintProperty(`${l.id}-line`, 'line-width', style === 'outline' ? 2.5 : 1.4)
+      map.setPaintProperty(`${l.id}-line`, 'line-width', style === 'outline' ? 2.5 : REGION_LINE)
       map.setPaintProperty(`${l.id}-line`, 'line-opacity', style === 'outline' ? 1.0 : 0.9)
     }
     if (map.getLayer(`${l.id}-fill`)) {
       map.setLayoutProperty(`${l.id}-fill`, 'visibility', v)
-      map.setPaintProperty(`${l.id}-fill`, 'fill-opacity', style === 'outline' ? 0 : 0.16)
+      map.setPaintProperty(`${l.id}-fill`, 'fill-opacity', style === 'outline' ? 0 : REGION_FILL)
     }
   }
+  paintBiomeLand()
   if (map.getLayer('region-bubbles')) {
     map.setLayoutProperty('region-bubbles', 'visibility', style === 'bubbles' ? 'visible' : 'none')
   }
@@ -804,6 +919,11 @@ function toggleSpin() {
 function updateTheme() {
   if (!map) return
   applyBasemapTheme()
+  for (const l of props.layers) {
+    if (map.getLayer(`${l.id}-line`)) {
+      map.setPaintProperty(`${l.id}-line`, 'line-color', edgeColor(l.color))
+    }
+  }
   if (map.getLayer('space')) {
     map.setPaintProperty('space', 'background-color', props.isDark ? '#05070d' : '#dfeaf0')
   }
@@ -814,8 +934,20 @@ function updateTheme() {
   }
 }
 
+// Resting zoom at which the globe fills about three quarters of the shorter side
+// of the stage. The globe is ~430px across at zoom 1.6 and doubles per level.
+function restingZoom() {
+  const side = Math.min(mapEl.value?.clientWidth || 0, mapEl.value?.clientHeight || 0)
+  if (!side) return 1.6
+  return clamp(1.6 + Math.log2((side * 0.74) / 430), 1, 2.6)
+}
+
 onMounted(() => {
   basemapLayers = []
+  const land = loadBiomeLand().catch((err) => {
+    console.warn('Biome cover unavailable, showing the regions without it:', err)
+    return null
+  })
   const basemap = loadBasemap().catch((err) => {
     console.warn('Basemap unavailable, showing the globe without it:', err)
     return null
@@ -825,7 +957,7 @@ onMounted(() => {
     container: mapEl.value,
     style: buildStyle(props.isDark),
     center: [-30, 12],
-    zoom: 1.6,
+    zoom: restingZoom(),
     minZoom: 0.5,
     maxZoom: 7,
     attributionControl: { compact: true },
@@ -852,6 +984,7 @@ onMounted(() => {
     }
     addThematicLayers()
     basemap.then(addBasemap)
+    land.then(addBiomeLand)
   })
 
   rafId = requestAnimationFrame(frame)

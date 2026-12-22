@@ -137,3 +137,35 @@ export function parseAreaInput(raw) {
   }
   throw new Error('Enter "lat, lng", a "w, s, e, n" box, or paste a GeoJSON polygon.')
 }
+
+// Round the corners of a coarse outline (Chaikin corner cutting) so catalogue
+// regions read as landscapes, not boxes. Display only: the valuation always
+// uses the original geometry. Rings that already carry detail are left alone.
+const DETAILED_RING = 40
+function softenRing(ring, passes) {
+  if (ring.length < 4 || ring.length > DETAILED_RING) return ring
+  let pts = ring.slice(0, -1) // drop the closing duplicate
+  for (let p = 0; p < passes; p++) {
+    pts = pts.flatMap(([x0, y0], i) => {
+      const [x1, y1] = pts[(i + 1) % pts.length]
+      return [
+        [x0 * 0.8 + x1 * 0.2, y0 * 0.8 + y1 * 0.2],
+        [x0 * 0.2 + x1 * 0.8, y0 * 0.2 + y1 * 0.8],
+      ]
+    })
+  }
+  return [...pts, pts[0]]
+}
+
+export function softenGeometry(geometry, passes = 3) {
+  if (geometry?.type === 'Polygon') {
+    return { ...geometry, coordinates: geometry.coordinates.map((r) => softenRing(r, passes)) }
+  }
+  if (geometry?.type === 'MultiPolygon') {
+    return {
+      ...geometry,
+      coordinates: geometry.coordinates.map((poly) => poly.map((r) => softenRing(r, passes))),
+    }
+  }
+  return geometry
+}

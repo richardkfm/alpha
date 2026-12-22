@@ -2,8 +2,8 @@
 //
 // Single source of truth for the map-overlay palette and the layer-toggle
 // labels, keyed by the backend `biome_key` (see backend/reference_data.BIOMES).
-// The palette is deliberately a techie multi-hue neon set (not "all green") so
-// the five biomes read as distinct data layers on the globe and the flat map.
+// The palette borrows from the landscapes themselves (canopy, sand, ice) while
+// keeping neighbouring biomes apart on both the dark and the light basemap.
 
 // `short` is the compact chip label used where space is tight (LayerControl);
 // the full label + sublabel still travel along for tooltips and panels.
@@ -12,67 +12,67 @@ export const BIOME_META = {
     label: 'Tropical Rainforest',
     short: 'Rainforest',
     sublabel: 'tropical moist broadleaf',
-    color: '#2dd4bf', // teal
+    color: '#35b36b', // canopy green
   },
   mangrove: {
     label: 'Mangrove',
     short: 'Mangrove',
     sublabel: 'blue-carbon coastal',
-    color: '#38bdf8', // electric blue
+    color: '#3cc4b4', // lagoon teal
   },
   wetland: {
     label: 'Inland Wetland',
     short: 'Wetland',
     sublabel: 'freshwater & flooded',
-    color: '#818cf8', // indigo
+    color: '#7d93e0', // marsh blue
   },
   temperate_forest: {
     label: 'Temperate Forest',
     short: 'Temperate',
     sublabel: 'broadleaf & conifer',
-    color: '#a3e635', // lime
+    color: '#9cc455', // leaf green
   },
   temperate_grassland: {
     label: 'Temperate Grassland',
     short: 'Grassland',
     sublabel: 'steppe & prairie',
-    color: '#f5b14e', // amber
+    color: '#e3bd62', // ripe grass
   },
   boreal_forest: {
     label: 'Boreal Forest',
     short: 'Boreal',
     sublabel: 'northern taiga',
-    color: '#10b981', // emerald
+    color: '#3f8f86', // spruce
   },
   cropland: {
     label: 'Cropland & Agriculture',
     short: 'Cropland',
     sublabel: 'farmland & managed crops',
-    color: '#fb923c', // orange
+    color: '#e0924f', // harvest orange
   },
   freshwater: {
     label: 'Freshwater',
     short: 'Freshwater',
     sublabel: 'lakes, rivers & reservoirs',
-    color: '#22d3ee', // cyan
+    color: '#4fb8e6', // lake blue
   },
   peri_urban: {
     label: 'Peri-urban Land',
     short: 'Peri-urban',
     sublabel: 'urban fringe & managed open',
-    color: '#f472b6', // magenta
+    color: '#d98ab5', // heather
   },
   tundra: {
     label: 'Tundra',
     short: 'Tundra',
     sublabel: 'arctic & alpine',
-    color: '#9fb6c2', // icy grey-blue
+    color: '#b4c9d4', // lichen and ice
   },
   desert: {
     label: 'Desert & Xeric',
     short: 'Desert',
     sublabel: 'deserts & dry shrubland',
-    color: '#c2a878', // sand / khaki
+    color: '#dcc08f', // sand
   },
 }
 
