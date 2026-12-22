@@ -41,7 +41,7 @@ https://github.com/user-attachments/assets/1c6a9012-97ff-424b-af78-628ee2a45e40
   freshwater types RESOLVE omits (cropland, peri-urban, lakes & rivers).
 - **Real borders on the map** — region outlines are drawn from RESOLVE Ecoregions
   2017 (Dinerstein et al., CC BY 4.0) and Natural Earth lakes (public domain).
-  Display only; values are computed on the catalogue polygons.
+  The same shapes are valued, so the picture, the area and the money agree.
 - **Land-cover intactness** — realised yield is scaled by how intact the ground
   cover is (Copernicus CGLS-LC100 legend), with the intact *potential* shown
   alongside.

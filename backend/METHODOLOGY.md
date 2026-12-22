@@ -34,6 +34,14 @@ hectares = m² ÷ 10,000.
 
 See `geodesic_area_sqm()` in `valuation.py`.
 
+Catalogue regions are valued on real borders: the ecoregions of the region's
+biome (RESOLVE 2017), or lake shores (Natural Earth 1:10m) for freshwater.
+Cropland and peri-urban regions, which RESOLVE does not map, use their hand-set
+footprint cut to the coastline. An ecoregion lying at least half inside a
+region's footprint counts whole, so a region can reach beyond its footprint.
+Outlines are generalised, which moves a region's area by at most 4%. See
+`scripts/build-regions.py`.
+
 ---
 
 ## 2. Units and price year

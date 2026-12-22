@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { centroid, parseAreaInput } from './geo.js'
+import { centroid, parseAreaInput, frameOf } from './geo.js'
 
 describe('centroid', () => {
   it('is unchanged for an ordinary polygon', () => {
@@ -40,5 +40,19 @@ describe('parseAreaInput', () => {
   it('still parses the documented examples', () => {
     expect(parseAreaInput('-3.1, -60.0').geometry.type).toBe('Polygon')
     expect(parseAreaInput('-65, -6, -60, -2').geometry.coordinates[0][0]).toEqual([-65, -6])
+  })
+})
+
+describe('frameOf', () => {
+  const box = (w, s, e, n) => [[[w, s], [e, s], [e, n], [w, n], [w, s]]]
+
+  it('frames all parts of a scattered region', () => {
+    const g = { type: 'MultiPolygon', coordinates: [box(0, -1, 1, 0), box(9, 0, 10, 1)] }
+    expect(frameOf(g).center).toEqual([5, 0])
+    expect(frameOf(g).span).toBeCloseTo(10)
+  })
+
+  it('declines shapes across the antimeridian', () => {
+    expect(frameOf({ type: 'Polygon', coordinates: box(-179, 0, 179, 1) })).toBe(null)
   })
 })

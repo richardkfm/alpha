@@ -3,7 +3,7 @@ import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import { centroid } from '../data/geo.js'
+import { centroid, frameOf } from '../data/geo.js'
 import { BIOME_META, biomeColor } from '../data/biomeMeta.js'
 
 const props = defineProps({
@@ -46,6 +46,19 @@ const COLUMN_MAX_H = 540000
 // The living sheet floats this far above the body: too little to see, but enough
 // that depth rounding never lets the body flicker through it.
 const SURFACE_M = 5000
+// Camera zoom when a region is selected; a region FRAME_SPAN / 2^z degrees wide
+// fills a comfortable part of the view.
+const REST_ZOOM = 2.7
+const CLOSE_ZOOM = 5
+const FRAME_SPAN = 240
+// Zoom the last selection flew to, so the next one can move back out again.
+let flownTo = null
+// The zoom to go to: `wanted` if the camera is still where a selection left it,
+// otherwise never further out than the user has zoomed in themselves.
+function zoomFor(wanted) {
+  const now = map.getZoom()
+  return flownTo !== null && now <= flownTo + 0.05 ? wanted : Math.max(now, wanted)
+}
 // The walls are plain biome colour, stacked from bands that darken towards the
 // ground (MapLibre's own wall gradient is too faint to see at this scale). The
 // top band has about the average tone of the living surface.
@@ -752,7 +765,9 @@ function updateSelection(region) {
     selectionActive.value = false
     column.target = 0 // tween down; the source clears once it bottoms out
     try {
-      map.easeTo({ pitch: 0, duration: 900, essential: true })
+      const zoom = flownTo === null ? map.getZoom() : zoomFor(Math.min(flownTo, REST_ZOOM))
+      flownTo = null
+      map.easeTo({ pitch: 0, zoom, duration: 900, essential: true })
     } catch (_) {
       /* ignore */
     }
@@ -782,23 +797,25 @@ function updateSelection(region) {
     }
   }
   map.setPaintProperty('selected-ring', 'line-color', column.color)
-  // Catalogue regions rise with the same outline the map draws; an area the user
-  // searched for has none and keeps its exact shape.
-  const shape = region.outline ?? geom
   map.getSource('selected-src').setData({
     type: 'FeatureCollection',
-    features: [{ type: 'Feature', properties: {}, geometry: shape }],
+    features: [{ type: 'Feature', properties: {}, geometry: geom }],
   })
   column.target = COLUMN_MIN_H + valueWeight(region) * (COLUMN_MAX_H - COLUMN_MIN_H)
 
   hasSelection = true
   selectionActive.value = true
-  const c = centroid(geom)
+  const view = frameOf(geom)
+  const c = view?.center ?? centroid(geom)
+  // Fly closer to small regions, or mangrove strips and lakes stay specks.
+  const closeUp = view ? clamp(Math.log2(FRAME_SPAN / view.span), REST_ZOOM, CLOSE_ZOOM) : REST_ZOOM
   if (c) {
     try {
+      const zoom = zoomFor(closeUp)
+      flownTo = zoom
       map.easeTo({
         center: c,
-        zoom: Math.max(map.getZoom(), 2.7),
+        zoom,
         pitch: 52,
         duration: 1300,
         essential: true,
