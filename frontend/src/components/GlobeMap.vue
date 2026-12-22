@@ -3,7 +3,7 @@ import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import { centroid, softenGeometry } from '../data/geo.js'
+import { centroid } from '../data/geo.js'
 import { BIOME_META, biomeColor } from '../data/biomeMeta.js'
 
 const props = defineProps({
@@ -15,6 +15,8 @@ const props = defineProps({
   points: { type: Object, default: () => ({ type: 'FeatureCollection', features: [] }) },
   // 'polygons' | 'bubbles' | 'outline'
   displayStyle: { type: String, default: 'polygons' },
+  // Paint the earth in full biome colours instead of a hint of them.
+  colorfulEarth: { type: Boolean, default: false },
   visibleLayers: { type: Object, required: true },
   isDark: { type: Boolean, default: true },
   // The region currently open in the side panel (or null). Drives the 3D
@@ -41,6 +43,14 @@ const EMPTY_FC = { type: 'FeatureCollection', features: [] }
 // Tuned to read clearly against the globe at the focus zoom without skewering it.
 const COLUMN_MIN_H = 70000
 const COLUMN_MAX_H = 540000
+// The living sheet floats this far above the body: too little to see, but enough
+// that depth rounding never lets the body flicker through it.
+const SURFACE_M = 5000
+// The walls are plain biome colour, stacked from bands that darken towards the
+// ground (MapLibre's own wall gradient is too faint to see at this scale). The
+// top band has about the average tone of the living surface.
+const WALL_BANDS = Array.from({ length: 8 }, (_, i) => `selected-wall-${i}`)
+const WALL_SHADE = { ground: 0.3, top: 0.74 }
 // Eased height tween: `h` chases `target` every frame so the column rises and
 // settles smoothly rather than popping in.
 const column = { h: 0, target: 0, color: '#35b36b' }
@@ -65,11 +75,12 @@ let lastLifeTs = 0
 
 // Named regions sit above the painted biome cover, so they are filled more
 // strongly than it and edged in a paler tint of their own colour.
-const REGION_FILL = 0.34
+const REGION_FILL = 0.46
 const REGION_LINE = 1.5
-// How much biome colour is mixed into the bare land per display style: rich
-// behind the filled regions, a hint of it where bubbles or detailed borders
-// carry the message.
+// How much biome colour is mixed into the bare land. By default only a hint, so
+// the named regions keep the attention; the "Colourful earth" switch turns it up,
+// less so where bubbles or detailed borders carry the message.
+const LAND_HINT = 0.14
 const LAND_TINT = { polygons: 0.58, bubbles: 0.34, outline: 0.24 }
 
 function mixHex(from, to, amount) {
@@ -110,10 +121,12 @@ const TEXTURE_FAMILY = {
 const TEX_ID = 'living-column-tex'
 // Must be a power of two: other sizes blur in the sprite atlas and make the
 // pattern reset at every map-tile boundary, drawing seam lines on the column.
-// Registered at pixelRatio 2, so it displays at 256 CSS px but carries 512 px
-// of real detail — crisp on the big top face instead of smeared.
+// Registered at pixelRatio 2 on sharp screens, so it displays at 256 CSS px but
+// carries 512 px of real detail — crisp on the big top face instead of smeared.
+// Ordinary screens can't resolve that: the surplus detail turned into rings of
+// moire across the top, so there it is shown pixel for pixel.
 const TEX_SIZE = 512
-const TEX_PIXEL_RATIO = 2
+const TEX_PIXEL_RATIO = window.devicePixelRatio >= 1.5 ? 2 : 1
 const TAU = Math.PI * 2
 let texActive = false
 let texSupported = false
@@ -360,16 +373,20 @@ const livingTex = {
   data: new Uint8Array(TEX_SIZE * TEX_SIZE * 4),
   family: 'forest',
   rgb: [45, 212, 191],
-  start: 0,
+  clock: 0,
   dirty: true,
   frame: 0,
   render() {
     if (!texActive) return false
     const now = performance.now()
     if (now - texLastTs < 45) return false
+    // Own clock, advancing at most ~one tick per paint: on a slow device the
+    // interlaced halves below would otherwise be painted far apart in time and
+    // show up as scan lines. The drift slows down there instead.
+    this.clock += Math.min(now - texLastTs, 60) / 1000
     texLastTs = now
     ensureTexFields()
-    const t = (now - this.start) / 1000
+    const t = this.clock
     if (this.dirty) {
       // Full repaint when the selection's family/colour changes.
       paintTexture(this.data, TEX_SIZE, t, this.family, this.rgb)
@@ -499,7 +516,9 @@ function placeBiomeLand() {
 function paintBiomeLand() {
   if (!map.getSource('biome-land')) return
   const bare = EARTH[props.isDark ? 'dark' : 'light'].land
-  const tint = LAND_TINT[props.displayStyle] ?? LAND_TINT.polygons
+  const tint = props.colorfulEarth
+    ? (LAND_TINT[props.displayStyle] ?? LAND_TINT.polygons)
+    : LAND_HINT
   const keys = Object.keys(BIOME_META)
   const color = [
     'match',
@@ -659,7 +678,6 @@ function addSelectionLayers() {
   // falls back to its flat biome colour.
   try {
     if (!(map.hasImage && map.hasImage(TEX_ID))) {
-      livingTex.start = performance.now()
       map.addImage(TEX_ID, livingTex, { pixelRatio: TEX_PIXEL_RATIO })
     }
     texSupported = true
@@ -667,19 +685,35 @@ function addSelectionLayers() {
     texSupported = false
   }
   try {
+    // Fully opaque: any translucency lets the far walls and their top edges
+    // ghost through the near ones, which reads as stray diagonal streaks and
+    // extra borders on the column.
+    for (const id of WALL_BANDS) {
+      map.addLayer({
+        id,
+        type: 'fill-extrusion',
+        source: 'selected-src',
+        paint: {
+          'fill-extrusion-height': 0,
+          'fill-extrusion-base': 0,
+          'fill-extrusion-opacity': 1,
+          'fill-extrusion-vertical-gradient': false,
+        },
+      })
+    }
+    // The living surface lies on top as a sheet of its own. A pattern on the
+    // body itself would also wrap around the walls, repeating at every corner.
     map.addLayer({
-      id: 'selected-extrusion',
+      id: 'selected-surface',
       type: 'fill-extrusion',
       source: 'selected-src',
+      layout: { visibility: 'none' },
       paint: {
         'fill-extrusion-color': column.color,
         'fill-extrusion-height': 0,
         'fill-extrusion-base': 0,
-        // Fully opaque: any translucency lets the far walls and their top
-        // edges ghost through the near ones, which reads as stray diagonal
-        // streaks and extra borders on the column.
         'fill-extrusion-opacity': 1,
-        'fill-extrusion-vertical-gradient': true,
+        'fill-extrusion-vertical-gradient': false,
       },
     })
   } catch (_) {
@@ -726,8 +760,13 @@ function updateSelection(region) {
   }
 
   column.color = biomeColor(region.biome_key)
-  if (map.getLayer('selected-extrusion')) {
-    map.setPaintProperty('selected-extrusion', 'fill-extrusion-color', column.color)
+  if (map.getLayer('selected-surface')) {
+    WALL_BANDS.forEach((id, i) => {
+      const up = i / (WALL_BANDS.length - 1)
+      const shade = WALL_SHADE.ground + (WALL_SHADE.top - WALL_SHADE.ground) * up
+      map.setPaintProperty(id, 'fill-extrusion-color', mixHex('#04100c', column.color, shade))
+    })
+    map.setPaintProperty('selected-surface', 'fill-extrusion-color', column.color)
     // The ground ring shows through the translucent top face as a stray inner
     // border while the column is up — keep it only for the no-extrusion fallback.
     map.setPaintProperty('selected-ring', 'line-opacity', 0)
@@ -736,17 +775,16 @@ function updateSelection(region) {
     if (texSupported) {
       livingTex.family = TEXTURE_FAMILY[region.biome_key] ?? 'forest'
       livingTex.rgb = hexToRgb(column.color)
-      livingTex.start = performance.now()
       livingTex.dirty = true
       texActive = true
-      map.setPaintProperty('selected-extrusion', 'fill-extrusion-pattern', TEX_ID)
+      map.setPaintProperty('selected-surface', 'fill-extrusion-pattern', TEX_ID)
+      map.setLayoutProperty('selected-surface', 'visibility', 'visible')
     }
   }
   map.setPaintProperty('selected-ring', 'line-color', column.color)
-  // Catalogue regions rise with the same softened outline the map draws; an area
-  // the user searched for keeps its exact shape.
-  const catalogued = region.id && props.regions.some((r) => r.id === region.id)
-  const shape = catalogued ? softenGeometry(geom) : geom
+  // Catalogue regions rise with the same outline the map draws; an area the user
+  // searched for has none and keeps its exact shape.
+  const shape = region.outline ?? geom
   map.getSource('selected-src').setData({
     type: 'FeatureCollection',
     features: [{ type: 'Feature', properties: {}, geometry: shape }],
@@ -771,9 +809,19 @@ function updateSelection(region) {
   }
 }
 
+function setColumnHeight(h) {
+  WALL_BANDS.forEach((id, i) => {
+    map.setPaintProperty(id, 'fill-extrusion-base', (h * i) / WALL_BANDS.length)
+    map.setPaintProperty(id, 'fill-extrusion-height', (h * (i + 1)) / WALL_BANDS.length)
+  })
+  // Base = height: a sheet without sides, so its pattern never shows on an edge.
+  map.setPaintProperty('selected-surface', 'fill-extrusion-base', h + SURFACE_M)
+  map.setPaintProperty('selected-surface', 'fill-extrusion-height', h + SURFACE_M)
+}
+
 // Frame-rate-independent easing of the column height toward its target.
 function tweenColumn(dt) {
-  if (!map.getLayer('selected-extrusion')) return
+  if (!map.getLayer('selected-surface')) return
   const k = Math.min(1, dt * 5.5)
   const next = column.h + (column.target - column.h) * k
   // Snap-and-clear once a lowering column has effectively bottomed out — the
@@ -781,10 +829,10 @@ function tweenColumn(dt) {
   if (column.target === 0 && next < 200) {
     if (column.h !== 0) {
       column.h = 0
-      map.setPaintProperty('selected-extrusion', 'fill-extrusion-height', 0)
+      setColumnHeight(0)
       if (texActive) {
         texActive = false
-        map.setPaintProperty('selected-extrusion', 'fill-extrusion-pattern', undefined)
+        map.setLayoutProperty('selected-surface', 'visibility', 'none')
       }
       if (map.getLayer('selected-ring')) {
         map.setPaintProperty('selected-ring', 'line-opacity', 0.95)
@@ -796,7 +844,7 @@ function tweenColumn(dt) {
   }
   if (Math.abs(next - column.h) >= 1) {
     column.h = next
-    map.setPaintProperty('selected-extrusion', 'fill-extrusion-height', Math.max(0, next))
+    setColumnHeight(Math.max(0, next))
   }
 }
 
@@ -826,7 +874,7 @@ function updateBiomeLife(ts) {
     }
     if (fill && map.getLayer(`${l.id}-fill`)) {
       const o = REGION_FILL * (1 + vit * 0.22 * breath + 0.1 * shimmer)
-      map.setPaintProperty(`${l.id}-fill`, 'fill-opacity', clamp(o, 0.2, 0.48))
+      map.setPaintProperty(`${l.id}-fill`, 'fill-opacity', clamp(o, 0.3, 0.62))
     }
     i++
   }
@@ -999,6 +1047,7 @@ onBeforeUnmount(() => {
 
 watch(() => props.visibleLayers, applyVisibility, { deep: true })
 watch(() => props.displayStyle, applyVisibility)
+watch(() => props.colorfulEarth, () => map && paintBiomeLand())
 watch(() => props.points, updatePoints)
 watch(() => props.layers, syncLayerData)
 watch(() => props.isDark, updateTheme)

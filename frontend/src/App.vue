@@ -114,6 +114,15 @@ function writeStored(key, value) {
 }
 const isDark = ref(readStored(THEME_KEY) !== 'light')
 
+// Full biome colours across the globe's continents. Off by default so the named
+// regions stand out; remembered per browser like the theme.
+const EARTH_KEY = 'alpha-colorful-earth'
+const colorfulEarth = ref(readStored(EARTH_KEY) === '1')
+function setColorfulEarth(on) {
+  colorfulEarth.value = on
+  writeStored(EARTH_KEY, on ? '1' : '0')
+}
+
 // First-run orientation: a short guide shown until it is dismissed once, and
 // re-openable from the "?" button in the topbar.
 const GUIDE_KEY = 'alpha-guide-seen'
@@ -398,6 +407,7 @@ function closePanel() {
             :display-style="displayStyle"
             :visible-layers="visibleLayers"
             :is-dark="isDark"
+            :colorful-earth="colorfulEarth"
             :selected="selectedRegion"
             @select="onRegionSelect"
           />
@@ -420,6 +430,9 @@ function closePanel() {
             @toggle="toggleLayer"
             @set-all="setAllLayers"
             @set-style="displayStyle = $event"
+            :show-earth-switch="viewMode === '3d'"
+            :colorful-earth="colorfulEarth"
+            @set-colorful-earth="setColorfulEarth"
           />
 
           <SearchBar @search="onRegionSelect" />

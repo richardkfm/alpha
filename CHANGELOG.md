@@ -18,8 +18,19 @@ This file starts at 0.4.0. Earlier phases predate it and are described in
   ecoregions, simplified by `scripts/build-biome-land.py` into a 285 KB file) is
   painted across the continents, with blue oceans, an atmosphere rim and a
   larger resting size. Biome colours are drawn from the landscapes instead of
-  neon, and catalogue regions have softened outlines. Display only: valuations
+  neon. By default the cover is
+  only a hint, so the named regions stand out; a **Colourful earth** switch in
+  the Biomes panel paints it in full. Display only: valuations
   still use the original geometry.
+- **Regions have their real borders** on the globe, the flat map and the raised
+  column: ecoregion borders (RESOLVE Ecoregions 2017, CC BY 4.0) and lake shores
+  (Natural Earth), fitted to the catalogue by `scripts/build-region-shapes.py`.
+  Cropland, city and some other regions keep a soft outline where the source has
+  no border. Display only: areas and values still come from the catalogue polygon.
+- **Plain, shaded walls on the raised column.** The living surface now covers the
+  top only, so its pattern no longer repeats around the edges.
+- **Cleaner raised columns on ordinary screens:** the living surface no longer
+  shows ring patterns at a device pixel ratio of 1, or scan lines on slow devices.
 - **The side panel starts with the yearly value**, the figure the others are
   built on, and brings it down to one person and one football pitch. Scale words
   are written out ("$14.7 trillion"), areas are in km² with a country for

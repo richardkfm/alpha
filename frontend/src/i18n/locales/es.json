@@ -87,7 +87,9 @@
     },
     "collapse": "Contraer el panel de biomas",
     "expand": "Desplegar el panel de biomas",
-    "styleLoading": "Cargando los límites detallados de las ecorregiones…"
+    "styleLoading": "Cargando los límites detallados de las ecorregiones…",
+    "colorfulEarth": "Tierra en color",
+    "colorfulEarthHint": "Pintar todos los continentes con los colores de sus biomas"
   },
   "biomes": {
     "tropical_rainforest": { "label": "Selva Tropical", "short": "Selva", "sublabel": "bosque tropical húmedo latifoliado" },

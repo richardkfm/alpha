@@ -87,7 +87,9 @@
     },
     "collapse": "Biom-Panel einklappen",
     "expand": "Biom-Panel ausklappen",
-    "styleLoading": "Detaillierte Ökoregionsgrenzen werden geladen…"
+    "styleLoading": "Detaillierte Ökoregionsgrenzen werden geladen…",
+    "colorfulEarth": "Bunte Erde",
+    "colorfulEarthHint": "Alle Kontinente in ihren Biomfarben zeigen"
   },
   "biomes": {
     "tropical_rainforest": { "label": "Tropischer Regenwald", "short": "Regenwald", "sublabel": "tropisch, feucht, laubwerfend" },
